@@ -443,4 +443,93 @@ class AuthorizationSecurityTest extends TestCase
             ->get('/app')
             ->assertRedirect(route('login'));
     }
+
+    public function test_executive_dashboard_renders_splits_shifts_and_enforces_unit_filter(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::parse('2026-11-26 09:00:00'));
+
+        try {
+            User::forceCreate([
+                'name'                    => 'NONAKTIF_IGD',
+                'username'                => 'nonaktif_igd',
+                'nik'                     => '10099',
+                'email'                   => 'nonaktif_igd@ropanasuri.test',
+                'unit_kerja_id'           => $this->unitA->id,
+                'role'                    => 'staf',
+                'password'                => Hash::make('Rahasia123'),
+                'is_active'               => false,
+                'saldo_awal_lembur_menit' => 0,
+            ]);
+
+            $shiftSiang = MasterShift::create([
+                'nama_shift'    => 'Siang',
+                'jam_masuk'     => '14:00:00',
+                'jam_pulang'    => '21:00:00',
+                'unit_kerja_id' => $this->unitA->id,
+            ]);
+
+            \App\Models\JadwalRoster::create([
+                'user_id'           => $this->stafA->id,
+                'tanggal_dinas'     => '2026-11-26',
+                'custom_nama_shift' => 'Shift Custom IGD',
+                'custom_jam_masuk'  => '07:00',
+                'custom_jam_pulang' => '14:00',
+            ]);
+
+            \App\Models\JadwalRoster::create([
+                'user_id'       => $this->kepalaUnitA->id,
+                'tanggal_dinas' => '2026-11-26',
+                'shift_id'      => $shiftSiang->id,
+            ]);
+
+            PengambilanLembur::create([
+                'user_id'          => $this->stafA->id,
+                'tanggal_dinas'    => '2026-11-26',
+                'tipe_pengambilan' => 'pulang_dipercepat',
+                'durasi_menit'     => 60,
+                'keterangan'       => 'Uji pending pengambilan',
+                'status_validasi'  => 'Pending',
+            ]);
+
+            $this->actingAs($this->hrd)
+                ->get('/dashboard')
+                ->assertStatus(200)
+                ->assertSee('Tren Kehadiran 7 Hari Terakhir')
+                ->assertSee('Salin WA');
+
+            $this->actingAs($this->superadmin)
+                ->get('/dashboard')
+                ->assertStatus(200)
+                ->assertDontSee('Presensi Saya');
+
+            $this->actingAs($this->kepalaUnitA)
+                ->get('/dashboard?unit_id=' . $this->unitB->id)
+                ->assertStatus(403);
+
+            $this->actingAs($this->kepalaUnitA)
+                ->getJson('/dashboard/ringkasan-karyawan')
+                ->assertStatus(200)
+                ->assertJsonPath('total', 4)
+                ->assertJsonPath('dinas', 2)
+                ->assertJsonPath('belum_aktif', 1)
+                ->assertJsonPath('belum_mendatang', 1)
+                ->assertJsonPath('tidak_dinas', 2)
+                ->assertJsonPath('pending_pengambilan', 1)
+                ->assertJsonStructure(['recent_absensi']);
+
+            $this->actingAs($this->kepalaUnitA)
+                ->getJson('/dashboard/karyawan-hari-ini?filter=belum_aktif')
+                ->assertStatus(200)
+                ->assertJsonPath('count', 1)
+                ->assertJsonPath('rows.0.shift', 'Shift Custom IGD');
+
+            $this->actingAs($this->kepalaUnitA)
+                ->getJson('/dashboard/karyawan-hari-ini?filter=belum_mendatang')
+                ->assertStatus(200)
+                ->assertJsonPath('count', 1)
+                ->assertJsonPath('rows.0.nik', '10002');
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
+    }
 }
