@@ -9,6 +9,7 @@ use App\Models\PengambilanLembur;
 use App\Models\MasterUnitKerja;
 use App\Models\MasterShift;
 use App\Models\PengaturanAplikasi;
+use App\Services\PrivateMediaUrl;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -17,6 +18,9 @@ class WebMonitoringController extends Controller
     public function index(Request $request)
     {
         $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Halaman ini khusus untuk role manajemen.');
+        }
 
         // 1. Tanggal Pemantauan (Default: Hari ini)
         $tanggalPilihan = $request->input('tanggal', Carbon::today()->toDateString());
@@ -206,10 +210,10 @@ class WebMonitoringController extends Controller
                 $durasiKerjaTeks = ($dj > 0 ? "{$dj}j " : '') . "{$dm}m";
             }
 
-            // Foto URLs
-            $fotoProfilUrl = $user?->foto_profil ? url('storage/' . $user->foto_profil) : null;
-            $fotoMasukUrl  = $log?->foto_masuk ? url('storage/' . $log->foto_masuk) : null;
-            $fotoPulangUrl = $log?->foto_pulang ? url('storage/' . $log->foto_pulang) : null;
+            // Foto URLs (Signed Private URL)
+            $fotoProfilUrl = PrivateMediaUrl::make($user?->foto_profil);
+            $fotoMasukUrl  = PrivateMediaUrl::make($log?->foto_masuk);
+            $fotoPulangUrl = PrivateMediaUrl::make($log?->foto_pulang);
 
             // Jam Jadwal
             $jamMasukJadwal  = $r->custom_jam_masuk ?? ($shift ? substr((string) $shift->jam_masuk, 0, 5) : '-');

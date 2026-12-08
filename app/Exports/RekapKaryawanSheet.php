@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Support\SpreadsheetSanitizer;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
@@ -56,9 +57,9 @@ class RekapKaryawanSheet implements FromArray, WithStyles, WithTitle, ShouldAuto
 
         // ===== HEADER IDENTITAS =====
         $rows[] = $pad(['REKAP ABSENSI KARYAWAN']);
-        $rows[] = $pad(['Nama', $this->meta['nama']]);
-        $rows[] = $pad(['Unit Kerja', $this->meta['unit']]);
-        $rows[] = $pad(['Periode', $this->periodLabel]);
+        $rows[] = $pad(['Nama', SpreadsheetSanitizer::cell($this->meta['nama'])]);
+        $rows[] = $pad(['Unit Kerja', SpreadsheetSanitizer::cell($this->meta['unit'])]);
+        $rows[] = $pad(['Periode', SpreadsheetSanitizer::cell($this->periodLabel)]);
         $rows[] = $pad(['Total Masuk Dinas', ($this->meta['summary']['total_masuk_dinas'] ?? 0) . ' Hari']);
         $rows[] = $pad([]);
 

@@ -289,15 +289,20 @@ class WebMobileController extends Controller
         }
 
         $pengaturan = PengaturanAplikasi::first();
-        if (!$pengaturan || !$pengaturan->latitude || !$pengaturan->longitude) {
+        if (
+            !$pengaturan ||
+            !$pengaturan->latitude ||
+            !$pengaturan->longitude ||
+            ((float) $pengaturan->latitude == 0.0 && (float) $pengaturan->longitude == 0.0)
+        ) {
             return response()->json([
-                'success'        => true,
-                'in_radius'      => true,
+                'success'        => false,
+                'in_radius'      => false,
                 'accuracy_low'   => false,
                 'distance_meter' => 0,
                 'max_radius'     => 100,
-                'message'        => 'Titik GPS kantor belum diset (Bebas radius)',
-            ]);
+                'message'        => 'Titik koordinat lokasi instansi belum dikonfigurasi oleh administrator.',
+            ], 503);
         }
 
         $distance = $this->haversine(

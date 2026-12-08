@@ -10,9 +10,10 @@
 @endphp
 
 <div class="flex-1 flex flex-col justify-between p-5 sm:p-6 relative overflow-hidden" 
+     data-old-login="{{ old('login', '') }}"
      x-data="{ 
         portal: 'mobile',
-        login: '{{ old('login') }}', 
+        login: '', 
         password: '', 
         showPassword: false, 
         loading: false,
@@ -21,7 +22,8 @@
             this.loading = true;
             this.$refs.form.submit();
         }
-     }">
+     }"
+     x-init="login = $el.dataset.oldLogin || ''">
 
     <!-- Background Accent Decoration (Emerald Wave) -->
     <div class="absolute -top-32 -right-32 w-80 h-80 rounded-full bg-gradient-to-br from-primary-400/20 to-primary-600/10 blur-3xl pointer-events-none"></div>

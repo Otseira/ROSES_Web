@@ -30,14 +30,8 @@ class User extends Authenticatable
         'email',
         'nomor_whatsapp',
         'unit_kerja_id',
-        'role',
         'password',
-        'is_active',
-        'foto_profil', // <-- TAMBAHKAN INI
-        'saldo_awal_lembur_menit',
-        'keterangan_saldo_lembur',
-        'updated_saldo_lembur_at',
-        'updated_saldo_lembur_by',
+        'foto_profil',
     ];
 
     /**

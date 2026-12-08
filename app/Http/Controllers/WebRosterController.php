@@ -16,6 +16,10 @@ class WebRosterController extends Controller
 {
     private function allowedUnitIds(User $user): ?array
     {
+        if (!$user->canValidasi()) {
+            return [];
+        }
+
         if ($user->hasGlobalAccess()) {
             return null;
         }
@@ -34,11 +38,15 @@ class WebRosterController extends Controller
 
     public function index(Request $request)
     {
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Halaman ini khusus untuk role manajemen.');
+        }
+
         $bulan = (int) $request->input('bulan', date('m'));
         $tahun = (int) $request->input('tahun', date('Y'));
 
         $jumlahHari = Carbon::createFromDate($tahun, $bulan, 1)->daysInMonth;
-        $userLogin  = $request->user();
 
         $queryStaf = User::query()->where('role', '!=', 'superadmin');
 
@@ -100,6 +108,14 @@ class WebRosterController extends Controller
      */
     public function bulkStore(Request $request)
     {
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Fitur ini hanya tersedia untuk role manajemen.',
+            ], 403);
+        }
+
         try {
             $rosterData1 = $request->input('roster', []);
             $rosterData2 = $request->input('roster2', []);
@@ -108,7 +124,6 @@ class WebRosterController extends Controller
                 return response()->json(['success' => true, 'message' => 'Tidak ada perubahan jadwal yang dikirim.']);
             }
 
-            $userLogin = $request->user();
             $allowed   = $this->allowedUnitIds($userLogin);
 
             // Kumpulkan entri: [userId][tanggal][sesi] = payload
@@ -126,11 +141,12 @@ class WebRosterController extends Controller
                 }
             }
 
-            // $validUserIds dibentuk dulu agar bisa dipakai di log
-            $validUserIds = User::whereIn('id', array_keys($entries))
+            // $validUsers dibentuk dulu agar bisa dipakai di validasi & log
+            $validUsers = User::whereIn('id', array_keys($entries))
                 ->when($allowed !== null, fn($q) => $q->whereIn('unit_kerja_id', $allowed))
-                ->pluck('id')
-                ->toArray();
+                ->get(['id', 'name', 'unit_kerja_id'])
+                ->keyBy('id');
+            $validUserIds = $validUsers->keys()->map(fn($id) => (int) $id)->all();
 
             Log::info('ROSTER-SAVE', [
                 'actor'           => $userLogin->id,
@@ -140,12 +156,51 @@ class WebRosterController extends Controller
 
             // Preload shift map sekali saja untuk mencegah ribuan query N+1
             $shiftMap = MasterShift::all()->keyBy('id');
+            $timePattern = '/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/';
 
-            // ===== VALIDASI ANTI-TUMPUK antar sesi =====
+            // ===== VALIDASI INPUT SHIFT CUSTOM, LINTAS UNIT, & ANTI-TUMPUK antar sesi =====
             foreach ($entries as $userId => $dates) {
-                if (!in_array($userId, $validUserIds)) continue;
+                $targetUser = $validUsers->get((int) $userId);
+                if (!$targetUser) continue;
 
                 foreach ($dates as $tanggal => $sesiMap) {
+                    foreach ($sesiMap as $sesi => $d) {
+                        $kosong = is_array($d)
+                            ? (empty($d['shiftId']) && empty($d['customMasuk']) && empty($d['customPulang']) && empty($d['customNama']))
+                            : (empty($d) && $d !== '0');
+                        if ($kosong) continue;
+
+                        if (!empty($d['customMasuk']) || !empty($d['customPulang']) || !empty($d['customNama'])) {
+                            $cm = (string) ($d['customMasuk'] ?? '');
+                            $cp = (string) ($d['customPulang'] ?? '');
+                            $cn = trim((string) ($d['customNama'] ?? ''));
+
+                            if (!preg_match($timePattern, $cm) || !preg_match($timePattern, $cp)) {
+                                return response()->json([
+                                    'success' => false,
+                                    'message' => "Format jam shift custom pada {$tanggal} (Sesi {$sesi}) tidak valid. Gunakan format HH:MM.",
+                                ], 422);
+                            }
+
+                            if ($cn !== '' && (mb_strlen($cn) > 100 || preg_match('/[<>]/', $cn))) {
+                                return response()->json([
+                                    'success' => false,
+                                    'message' => "Nama shift custom pada {$tanggal} (Sesi {$sesi}) maksimal 100 karakter dan tidak boleh mengandung HTML (< atau >).",
+                                ], 422);
+                            }
+
+                            $entries[$userId][$tanggal][$sesi]['customNama'] = $cn !== '' ? $cn : null;
+                        } elseif (!empty($d['shiftId'])) {
+                            $shift = $shiftMap->get((int) $d['shiftId']);
+                            if (!$shift || ($shift->unit_kerja_id !== null && (int) $shift->unit_kerja_id !== (int) $targetUser->unit_kerja_id)) {
+                                return response()->json([
+                                    'success' => false,
+                                    'message' => "Shift yang dipilih pada {$tanggal} (Sesi {$sesi}) tidak valid untuk unit kerja pegawai.",
+                                ], 422);
+                            }
+                        }
+                    }
+
                     if (!isset($sesiMap[1], $sesiMap[2])) continue;
 
                     $t1 = $this->waktuSesiDariInput($sesiMap[1], $shiftMap);
@@ -175,7 +230,7 @@ class WebRosterController extends Controller
 
             DB::transaction(function () use ($entries, $validUserIds, &$countShift, &$countAbsen) {
                 foreach ($entries as $userId => $dates) {
-                    if (!in_array($userId, $validUserIds)) continue;
+                    if (!in_array((int) $userId, $validUserIds, true)) continue;
 
                     foreach ($dates as $tanggal => $sesiMap) {
                         foreach ([1, 2] as $sesi) {
@@ -221,26 +276,21 @@ class WebRosterController extends Controller
                 }
             });
 
-            $namaTersentuh = User::whereIn('id', array_map('intval', array_keys($entries)))
-                ->pluck('name')
-                ->implode(', ');
-
-            $namaDilewati = User::whereIn('id', array_map('intval', array_diff(array_keys($entries), $validUserIds)))
-                ->pluck('name')
-                ->implode(', ');
+            $namaTersentuh = $validUsers->pluck('name')->implode(', ');
+            $skippedCount  = count(array_diff(array_map('intval', array_keys($entries)), $validUserIds));
 
             return response()->json([
                 'success' => true,
                 'message' => "Jadwal disimpan ({$countShift} sesi, {$countAbsen} absensi disinkronkan)."
-                    . " Pegawai tersentuh: {$namaTersentuh}."
-                    . ($namaDilewati ? " DILEWATI (di luar wewenang): {$namaDilewati}." : ''),
+                    . ($namaTersentuh !== '' ? " Pegawai tersentuh: {$namaTersentuh}." : '')
+                    . ($skippedCount > 0 ? " {$skippedCount} pegawai di luar wewenang dilewati." : ''),
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('ROSTER-FAIL', ['msg' => $e->getMessage()]);
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan sistem: ' . $e->getMessage(),
-            ]);
+                'message' => 'Terjadi kesalahan internal saat menyimpan jadwal. Silakan coba lagi.',
+            ], 500);
         }
     }
 
@@ -259,6 +309,14 @@ class WebRosterController extends Controller
 
     public function copyPrevious(Request $request)
     {
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Fitur ini hanya tersedia untuk role manajemen.',
+            ], 403);
+        }
+
         $request->validate([
             'bulan' => 'required|integer|between:1,12',
             'tahun' => 'required|integer|min:2020',
@@ -267,7 +325,6 @@ class WebRosterController extends Controller
         $bulan = (int) $request->bulan;
         $tahun = (int) $request->tahun;
 
-        $userLogin = $request->user();
         $allowed   = $this->allowedUnitIds($userLogin);
 
         $prev       = Carbon::createFromDate($tahun, $bulan, 1)->subMonthNoOverflow();

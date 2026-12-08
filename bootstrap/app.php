@@ -13,9 +13,16 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        $trustedProxies = env('TRUSTED_PROXIES');
+        if (!empty($trustedProxies)) {
+            $middleware->trustProxies(
+                at: $trustedProxies === '*' ? '*' : array_map('trim', explode(',', (string) $trustedProxies))
+            );
+        }
         $middleware->alias([
-            'modul' => \App\Http\Middleware\CheckModuleAccess::class,
+            'modul'          => \App\Http\Middleware\CheckModuleAccess::class,
+            'role.manajemen' => \App\Http\Middleware\EnsureManagementRole::class,
+            'active.user'    => \App\Http\Middleware\EnsureActiveUser::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

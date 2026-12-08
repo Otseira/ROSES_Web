@@ -206,7 +206,12 @@
                                         <i data-lucide="check" class="w-4 h-4"></i>
                                     </button>
                                 </form>
-                                <button type="button" onclick="openRejectModal('lembur', '{{ $r['id'] }}', '{{ $r['nama'] }}')" class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-all" title="Tolak">
+                                <button type="button"
+                                    data-type="lembur"
+                                    data-id="{{ $r['id'] }}"
+                                    data-nama="{{ $r['nama'] }}"
+                                    onclick="openRejectModal(this.dataset.type, this.dataset.id, this.dataset.nama)"
+                                    class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-all" title="Tolak">
                                     <i data-lucide="x" class="w-4 h-4"></i>
                                 </button>
                             </div>
@@ -297,7 +302,15 @@
                         <td class="px-4 py-3.5 text-center">
                             @if($canInputSaldo)
                             <button type="button"
-                                onclick="openSetSaldoModal('{{ $b['user_id'] }}', '{{ addslashes($b['nama']) }}', '{{ addslashes($b['unit']) }}', '{{ $b['saldo_awal_menit'] }}', '{{ addslashes($b['keterangan_saldo'] ?? '') }}', '{{ $b['menit_aplikasi'] }}', '{{ $b['menit_digunakan'] }}', '{{ $b['saldo_menit'] }}')"
+                                data-user-id="{{ $b['user_id'] }}"
+                                data-nama="{{ $b['nama'] }}"
+                                data-unit="{{ $b['unit'] }}"
+                                data-saldo-awal="{{ $b['saldo_awal_menit'] }}"
+                                data-keterangan="{{ $b['keterangan_saldo'] ?? '' }}"
+                                data-aplikasi="{{ $b['menit_aplikasi'] }}"
+                                data-digunakan="{{ $b['menit_digunakan'] }}"
+                                data-saldo="{{ $b['saldo_menit'] }}"
+                                onclick="openSetSaldoModal(this.dataset.userId, this.dataset.nama, this.dataset.unit, this.dataset.saldoAwal, this.dataset.keterangan, this.dataset.aplikasi, this.dataset.digunakan, this.dataset.saldo)"
                                 class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition-all inline-flex items-center gap-1 shadow-xs active:scale-95"
                                 title="Input saldo awal / penyesuaian">
                                 <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Set Saldo
@@ -400,7 +413,12 @@
                                         <i data-lucide="check" class="w-4 h-4"></i>
                                     </button>
                                 </form>
-                                <button type="button" onclick="openRejectModal('pengambilan', '{{ $p['id'] }}', '{{ $p['nama'] }}')" class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-all" title="Tolak">
+                                <button type="button"
+                                    data-type="pengambilan"
+                                    data-id="{{ $p['id'] }}"
+                                    data-nama="{{ $p['nama'] }}"
+                                    onclick="openRejectModal(this.dataset.type, this.dataset.id, this.dataset.nama)"
+                                    class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-all" title="Tolak">
                                     <i data-lucide="x" class="w-4 h-4"></i>
                                 </button>
                             </div>

@@ -6,7 +6,7 @@
 @php
     $logo = $pengaturan?->logo ? '/storage/' . $pengaturan->logo : null;
     $namaInstansi = $pengaturan?->nama_instansi ?: 'RSI Ropanasuri';
-    $userFoto = $user->foto_profil ? '/storage/' . $user->foto_profil : null;
+    $userFoto = \App\Services\PrivateMediaUrl::make($user->foto_profil);
     $canValidasi = $user->canValidasi();
     $isGantiJam = $user->isGantiJam();
 @endphp
@@ -594,7 +594,7 @@
                 <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
             </button>
 
-            @if(in_array($user->role, ['superadmin', 'hrd', 'direktur', 'manajer', 'kepala_unit']))
+            @if($user->canValidasi())
             <a href="{{ route('dashboard', [], false) }}" class="w-full p-4 flex items-center justify-between hover:bg-slate-50 transition-colors text-slate-800">
                 <div class="flex items-center gap-3">
                     <div class="w-8 h-8 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600">
@@ -1140,7 +1140,7 @@
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Kata Sandi Baru</label>
-                    <input type="password" x-model="formPassword.new_password" class="w-full p-3 rounded-2xl border border-slate-200 font-medium">
+                    <input type="password" x-model="formPassword.new_password" placeholder="Minimal 8 karakter (huruf & angka)" class="w-full p-3 rounded-2xl border border-slate-200 font-medium">
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Konfirmasi Kata Sandi Baru</label>
@@ -2327,8 +2327,8 @@ function siroMobileApp() {
             this.submittingFotoProfil = false;
 
             if (json && json.success) {
-                if (json.data?.foto_profil) {
-                    this.profilePhotoUrl = '/storage/' + json.data.foto_profil + '?v=' + Date.now();
+                if (json.data?.foto_url) {
+                    this.profilePhotoUrl = json.data.foto_url;
                 }
                 this.showToast('Foto profil berhasil diperbarui!');
                 this.showUploadFotoModal = false;

@@ -9,8 +9,12 @@ use App\Models\LogAbsensi;
 use App\Models\JadwalRoster;
 use App\Models\MasterShift;
 use App\Models\PengaturanAplikasi;
+use App\Models\User;
+use App\Services\PrivateMediaUrl;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class LemburController extends Controller
 {
@@ -38,147 +42,156 @@ class LemburController extends Controller
         $now   = Carbon::now();
         $today = $now->toDateString();
 
-        // Cegah duplikasi ekstensi hari ini
-        $cekEkstensi = LogLembur::where('user_id', $user->id)
-            ->where('jenis_lembur', 'Ekstensi Shift')
-            ->whereDate('waktu_mulai_lembur', $today)
-            ->exists();
-        if ($cekEkstensi) {
-            return response()->json(['success' => false, 'message' => 'Anda sudah mengajukan lembur ekstensi untuk hari ini.'], 422);
-        }
+        return DB::transaction(function () use ($request, $user, $now, $today) {
+            User::whereKey($user->id)->lockForUpdate()->first();
 
-        // 1. Cari log absensi hari ini (aktif / belum pulang, atau tanggal dinas hari ini, atau waktu_masuk hari ini)
-        $logDinas = LogAbsensi::where('user_id', $user->id)
-            ->where(function ($q) use ($today, $now) {
-                $q->where(function ($sub) use ($now) {
-                    $sub->whereNull('waktu_pulang')
-                        ->where('waktu_masuk', '>=', $now->copy()->subHours(24));
-                })
-                ->orWhereDate('tanggal_dinas', $today)
-                ->orWhereDate('waktu_masuk', $today);
-            })
-            ->latest('waktu_masuk')
-            ->first();
-
-        // 2. Cari Jadwal Roster hari ini
-        $roster = JadwalRoster::with('shift')
-            ->where('user_id', $user->id)
-            ->whereDate('tanggal_dinas', $today)
-            ->first();
-
-        if (!$roster) {
-            $kemarin = $now->copy()->subDay()->toDateString();
-            $rosterKemarin = JadwalRoster::with('shift')
-                ->where('user_id', $user->id)
-                ->whereDate('tanggal_dinas', $kemarin)
-                ->first();
-            if ($rosterKemarin && $rosterKemarin->shift && $rosterKemarin->shift->jam_pulang < $rosterKemarin->shift->jam_masuk) {
-                $roster = $rosterKemarin;
+            // Cegah duplikasi ekstensi hari ini
+            $cekEkstensi = LogLembur::where('user_id', $user->id)
+                ->where('jenis_lembur', 'Ekstensi Shift')
+                ->whereDate('waktu_mulai_lembur', $today)
+                ->exists();
+            if ($cekEkstensi) {
+                return response()->json(['success' => false, 'message' => 'Anda sudah mengajukan lembur ekstensi untuk hari ini.'], 422);
             }
-        }
 
-        $shiftJamMasuk  = $roster?->custom_jam_masuk ?? ($roster?->shift ? (string) $roster->shift->jam_masuk : null);
-        $shiftJamPulang = $roster?->custom_jam_pulang ?? ($roster?->shift ? (string) $roster->shift->jam_pulang : null);
+            // 1. Cari log absensi hari ini (aktif / belum pulang, atau tanggal dinas hari ini, atau waktu_masuk hari ini)
+            $logDinas = LogAbsensi::where('user_id', $user->id)
+                ->where(function ($q) use ($today, $now) {
+                    $q->where(function ($sub) use ($now) {
+                        $sub->whereNull('waktu_pulang')
+                            ->where('waktu_masuk', '>=', $now->copy()->subHours(24));
+                    })
+                    ->orWhereDate('tanggal_dinas', $today)
+                    ->orWhereDate('waktu_masuk', $today);
+                })
+                ->latest('waktu_masuk')
+                ->first();
 
-        if (!$logDinas && (!$roster || empty($shiftJamMasuk))) {
+            // 2. Cari Jadwal Roster hari ini
+            $roster = JadwalRoster::with('shift')
+                ->where('user_id', $user->id)
+                ->whereDate('tanggal_dinas', $today)
+                ->first();
+
+            if (!$roster) {
+                $kemarin = $now->copy()->subDay()->toDateString();
+                $rosterKemarin = JadwalRoster::with('shift')
+                    ->where('user_id', $user->id)
+                    ->whereDate('tanggal_dinas', $kemarin)
+                    ->first();
+                if ($rosterKemarin && $rosterKemarin->shift && $rosterKemarin->shift->jam_pulang < $rosterKemarin->shift->jam_masuk) {
+                    $roster = $rosterKemarin;
+                }
+            }
+
+            $shiftJamMasuk  = $roster?->custom_jam_masuk ?? ($roster?->shift ? (string) $roster->shift->jam_masuk : null);
+            $shiftJamPulang = $roster?->custom_jam_pulang ?? ($roster?->shift ? (string) $roster->shift->jam_pulang : null);
+
+            if (!$logDinas && (!$roster || empty($shiftJamMasuk))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda belum melakukan absensi masuk kerja dan belum memiliki jadwal dinas hari ini.',
+                ], 422);
+            }
+
+            // Tentukan jam masuk patokan: utamakan log absensi aktual, bila belum absen gunakan jam masuk dari jadwal dinas
+            if ($logDinas && $logDinas->waktu_masuk) {
+                $waktuMasuk = Carbon::parse($logDinas->waktu_masuk);
+            } else {
+                $tglRoster = $roster->tanggal_dinas ? Carbon::parse($roster->tanggal_dinas)->toDateString() : $today;
+                $waktuMasuk = Carbon::parse($tglRoster . ' ' . $shiftJamMasuk);
+            }
+
+            // ✅ ATURAN SELURUH UNIT: Jam dinas karyawan sudah melebihi 6 jam 40 menit (400 menit)
+            $ambangLembur  = $waktuMasuk->copy()->addMinutes(400); // 6 jam 40 menit
+            $menitBerjalan = $waktuMasuk->diffInMinutes($now);
+
+            if ($now->lessThan($ambangLembur)) {
+                $jamBisa = $ambangLembur->format('H:i');
+                $berjalanJam = intdiv($menitBerjalan, 60);
+                $berjalanSisa = $menitBerjalan % 60;
+                return response()->json([
+                    'success' => false,
+                    'message' => "Lembur hanya dapat diajukan jika jam dinas sudah melebihi 6 jam 40 menit (dapat diajukan mulai pukul {$jamBisa} WIB). Jam dinas Anda baru berjalan {$berjalanJam} jam {$berjalanSisa} menit.",
+                ], 422);
+            }
+
+            // Durasi otomatis: dari setelah 6 jam 40 menit dinas s/d sekarang
+            $durasiOtomatis = max(0, intdiv($now->getTimestamp() - $ambangLembur->getTimestamp(), 60));
+            $maxMenit       = max(15, $durasiOtomatis);
+
+            $durasiMenit = $request->filled('durasi_menit') && (int) $request->durasi_menit > 0
+                ? (int) $request->durasi_menit
+                : $durasiOtomatis;
+
+            if ($durasiMenit < 15) {
+                return response()->json(['success' => false, 'message' => 'Durasi lembur minimal 15 menit.'], 422);
+            }
+            if ($durasiMenit > $maxMenit) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Durasi melebihi batas jam kerja lembur Anda. Maksimal {$maxMenit} menit (dihitung setelah dinas 6 jam 40 menit s/d sekarang).",
+                ], 422);
+            }
+
+            // ✅ CEK RADIUS (seragam, dinamis dari Pengaturan Sistem)
+            $cekRadius = $this->verifikasiRadius($request, 'Lembur ekstensi');
+            if ($cekRadius !== true) return $cekRadius;
+
+            // Simpan foto lembur ke disk privat
+            $file = $request->file('foto_masuk');
+            $path = $file->storeAs('lembur_masuk', 'lembur_' . ($user->nik ?? $user->id) . '_' . time() . '.' . $file->extension(), 'local');
+
+            try {
+                $waktuSelesai = $now;
+                // Jika durasi sama persis dengan durasi otomatis: mulai tepat dari setelah dinas 6 jam 40 menit
+                if ($durasiMenit === $durasiOtomatis) {
+                    $waktuMulai = $ambangLembur;
+                } else {
+                    $waktuMulai = $now->copy()->subMinutes($durasiMenit);
+                }
+                $totalJam = round($durasiMenit / 60, 2);
+
+                // ✅ AUTO CLOCK-OUT: tutup sesi dinas reguler jika masih aktif belum absen pulang
+                $autoClockOut = false;
+                if ($logDinas && is_null($logDinas->waktu_pulang)) {
+                    $logDinas->waktu_pulang      = $now;
+                    $logDinas->foto_pulang       = $path;
+                    $logDinas->latitude_pulang   = $request->latitude;
+                    $logDinas->longitude_pulang  = $request->longitude;
+                    $logDinas->save();
+                    AbsensiController::recalculateStatus($logDinas);
+                    $autoClockOut = true;
+                }
+
+                $lembur = LogLembur::create([
+                    'user_id'              => $user->id,
+                    'jenis_lembur'         => 'Ekstensi Shift',
+                    'waktu_mulai_lembur'   => $waktuMulai,
+                    'waktu_selesai_lembur' => $waktuSelesai,
+                    'total_jam_lembur'     => $totalJam,
+                    'status_validasi'      => 'Pending',
+                    'keterangan'           => $request->keterangan,
+                    'latitude_masuk'       => $request->latitude,
+                    'longitude_masuk'      => $request->longitude,
+                    'foto_masuk'           => $path,
+                    'accuracy_masuk'       => $request->accuracy,
+                    'is_mock_masuk'        => $request->filled('is_mock') ? (int) $request->is_mock : 0,
+                ]);
+            } catch (\Throwable $e) {
+                Storage::disk('local')->delete($path);
+                throw $e;
+            }
+
+            $responseData = $this->normalizeLembur($lembur->load('user.unitKerja'));
+            $responseData['auto_clock_out'] = $autoClockOut;
+
             return response()->json([
-                'success' => false,
-                'message' => 'Anda belum melakukan absensi masuk kerja dan belum memiliki jadwal dinas hari ini.',
-            ], 422);
-        }
-
-        // Tentukan jam masuk patokan: utamakan log absensi aktual, bila belum absen gunakan jam masuk dari jadwal dinas
-        if ($logDinas && $logDinas->waktu_masuk) {
-            $waktuMasuk = Carbon::parse($logDinas->waktu_masuk);
-        } else {
-            $tglRoster = $roster->tanggal_dinas ? Carbon::parse($roster->tanggal_dinas)->toDateString() : $today;
-            $waktuMasuk = Carbon::parse($tglRoster . ' ' . $shiftJamMasuk);
-        }
-
-        // ✅ ATURAN SELURUH UNIT: Jam dinas karyawan sudah melebihi 6 jam 40 menit (400 menit)
-        $ambangLembur  = $waktuMasuk->copy()->addMinutes(400); // 6 jam 40 menit
-        $menitBerjalan = $waktuMasuk->diffInMinutes($now);
-
-        if ($now->lessThan($ambangLembur)) {
-            $jamBisa = $ambangLembur->format('H:i');
-            $berjalanJam = intdiv($menitBerjalan, 60);
-            $berjalanSisa = $menitBerjalan % 60;
-            return response()->json([
-                'success' => false,
-                'message' => "Lembur hanya dapat diajukan jika jam dinas sudah melebihi 6 jam 40 menit (dapat diajukan mulai pukul {$jamBisa} WIB). Jam dinas Anda baru berjalan {$berjalanJam} jam {$berjalanSisa} menit.",
-            ], 422);
-        }
-
-        // Durasi otomatis: dari setelah 6 jam 40 menit dinas s/d sekarang
-        $durasiOtomatis = max(0, intdiv($now->getTimestamp() - $ambangLembur->getTimestamp(), 60));
-        $maxMenit       = max(15, $durasiOtomatis);
-
-        $durasiMenit = $request->filled('durasi_menit') && (int) $request->durasi_menit > 0
-            ? (int) $request->durasi_menit
-            : $durasiOtomatis;
-
-        if ($durasiMenit < 15) {
-            return response()->json(['success' => false, 'message' => 'Durasi lembur minimal 15 menit.'], 422);
-        }
-        if ($durasiMenit > $maxMenit) {
-            return response()->json([
-                'success' => false,
-                'message' => "Durasi melebihi batas jam kerja lembur Anda. Maksimal {$maxMenit} menit (dihitung setelah dinas 6 jam 40 menit s/d sekarang).",
-            ], 422);
-        }
-
-        // ✅ CEK RADIUS (seragam, dinamis dari Pengaturan Sistem)
-        $cekRadius = $this->verifikasiRadius($request, 'Lembur ekstensi');
-        if ($cekRadius !== true) return $cekRadius;
-
-        // Simpan foto lembur
-        $file = $request->file('foto_masuk');
-        $path = $file->storeAs('lembur_masuk', 'lembur_' . ($user->nik ?? $user->id) . '_' . time() . '.' . $file->extension(), 'public');
-
-        $waktuSelesai = $now;
-        // Jika durasi sama persis dengan durasi otomatis: mulai tepat dari setelah dinas 6 jam 40 menit
-        if ($durasiMenit === $durasiOtomatis) {
-            $waktuMulai = $ambangLembur;
-        } else {
-            $waktuMulai = $now->copy()->subMinutes($durasiMenit);
-        }
-        $totalJam = round($durasiMenit / 60, 2);
-
-        // ✅ AUTO CLOCK-OUT: tutup sesi dinas reguler jika masih aktif belum absen pulang
-        $autoClockOut = false;
-        if ($logDinas && is_null($logDinas->waktu_pulang)) {
-            $logDinas->waktu_pulang      = $now;
-            $logDinas->foto_pulang       = $path;
-            $logDinas->latitude_pulang   = $request->latitude;
-            $logDinas->longitude_pulang  = $request->longitude;
-            $logDinas->save();
-            AbsensiController::recalculateStatus($logDinas);
-            $autoClockOut = true;
-        }
-
-        $lembur = LogLembur::create([
-            'user_id'              => $user->id,
-            'jenis_lembur'         => 'Ekstensi Shift',
-            'waktu_mulai_lembur'   => $waktuMulai,
-            'waktu_selesai_lembur' => $waktuSelesai,
-            'total_jam_lembur'     => $totalJam,
-            'status_validasi'      => 'Pending',
-            'keterangan'           => $request->keterangan,
-            'latitude_masuk'       => $request->latitude,
-            'longitude_masuk'      => $request->longitude,
-            'foto_masuk'           => $path,
-            'accuracy_masuk'       => $request->accuracy,
-            'is_mock_masuk'        => $request->filled('is_mock') ? (int) $request->is_mock : 0,
-        ]);
-
-        $responseData = $this->normalizeLembur($lembur->load('user.unitKerja'));
-        $responseData['auto_clock_out'] = $autoClockOut;
-
-        return response()->json([
-            'success' => true,
-            'message' => ($autoClockOut ? '✓ Absen pulang tercatat otomatis. ' : '') . '✓ Lembur ekstensi berhasil disimpan.',
-            'data'    => $responseData,
-        ], 200);
+                'success' => true,
+                'message' => ($autoClockOut ? '✓ Absen pulang tercatat otomatis. ' : '') . '✓ Lembur ekstensi berhasil disimpan.',
+                'data'    => $responseData,
+            ], 200);
+        });
     }
 
     /**
@@ -203,58 +216,66 @@ class LemburController extends Controller
         $user = $request->user()->load('unitKerja');
         $now  = Carbon::now();
 
-        // Cegah sesi ganda on-call
-        $aktif = LogLembur::where('user_id', $user->id)
-            ->where('jenis_lembur', 'On-Call')
-            ->whereNull('waktu_selesai_lembur')
-            ->exists();
-        if ($aktif) {
+        return DB::transaction(function () use ($request, $user, $now) {
+            User::whereKey($user->id)->lockForUpdate()->first();
+
+            // Cegah sesi ganda on-call
+            $aktif = LogLembur::where('user_id', $user->id)
+                ->where('jenis_lembur', 'On-Call')
+                ->whereNull('waktu_selesai_lembur')
+                ->exists();
+            if ($aktif) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda masih memiliki sesi On-Call aktif. Selesaikan dengan On-Call Keluar.',
+                ], 422);
+            }
+
+            // ✅ Cek sesi dinas AKTIF (belum absen pulang) — via log absen saja
+            $logAktif = LogAbsensi::where('user_id', $user->id)
+                ->whereNull('waktu_pulang')
+                ->where('waktu_masuk', '>=', $now->copy()->subHours(36))
+                ->first();
+
+            if ($logAktif) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Masih ada sesi dinas yang aktif. Gunakan "Ekstensi Shift" untuk menambah waktu kerja, atau lakukan Absen Pulang terlebih dahulu.',
+                ], 422);
+            }
+
+            // ✅ CEK RADIUS (seragam, dinamis dari Pengaturan Sistem)
+            $cekRadius = $this->verifikasiRadius($request, 'On-Call masuk');
+            if ($cekRadius !== true) return $cekRadius;
+
+            // Simpan foto on-call masuk ke disk privat
+            $file = $request->file('foto_masuk');
+            $path = $file->storeAs('oncall_masuk', 'oncall_masuk_' . ($user->nik ?? $user->id) . '_' . time() . '.' . $file->extension(), 'local');
+
+            try {
+                $lembur = LogLembur::create([
+                    'user_id'              => $user->id,
+                    'jenis_lembur'         => 'On-Call',
+                    'waktu_mulai_lembur'   => $now,
+                    'waktu_selesai_lembur' => null,
+                    'total_jam_lembur'     => null,
+                    'status_validasi'      => 'Pending',
+                    'keterangan'           => $request->keterangan,
+                    'latitude_masuk'       => $request->latitude,
+                    'longitude_masuk'      => $request->longitude,
+                    'foto_masuk'           => $path,
+                ]);
+            } catch (\Throwable $e) {
+                Storage::disk('local')->delete($path);
+                throw $e;
+            }
+
             return response()->json([
-                'success' => false,
-                'message' => 'Anda masih memiliki sesi On-Call aktif. Selesaikan dengan On-Call Keluar.',
-            ], 422);
-        }
-
-        // ✅ Cek sesi dinas AKTIF (belum absen pulang) — via log absen saja
-        //    (lebih andal daripada cek roster tanggal hari ini)
-        $logAktif = LogAbsensi::where('user_id', $user->id)
-            ->whereNull('waktu_pulang')
-            ->where('waktu_masuk', '>=', $now->copy()->subHours(36))
-            ->first();
-
-        if ($logAktif) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Masih ada sesi dinas yang aktif. Gunakan "Ekstensi Shift" untuk menambah waktu kerja, atau lakukan Absen Pulang terlebih dahulu.',
-            ], 422);
-        }
-
-        // ✅ CEK RADIUS (seragam, dinamis dari Pengaturan Sistem)
-        $cekRadius = $this->verifikasiRadius($request, 'On-Call masuk');
-        if ($cekRadius !== true) return $cekRadius;
-
-        // Simpan foto on-call masuk (terpisah dari lembur)
-        $file = $request->file('foto_masuk');
-        $path = $file->storeAs('oncall_masuk', 'oncall_masuk_' . ($user->nik ?? $user->id) . '_' . time() . '.' . $file->extension(), 'public');
-
-        $lembur = LogLembur::create([
-            'user_id'              => $user->id,
-            'jenis_lembur'         => 'On-Call',
-            'waktu_mulai_lembur'   => $now,
-            'waktu_selesai_lembur' => null,
-            'total_jam_lembur'     => null,
-            'status_validasi'      => 'Pending',
-            'keterangan'           => $request->keterangan,
-            'latitude_masuk'       => $request->latitude,
-            'longitude_masuk'      => $request->longitude,
-            'foto_masuk'           => $path,
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'On-Call masuk berhasil dicatat pada ' . $now->format('H:i') . '. Jangan lupa lakukan On-Call Keluar saat tugas selesai.',
-            'data'    => $this->normalizeLembur($lembur->load('user.unitKerja')),
-        ], 200);
+                'success' => true,
+                'message' => 'On-Call masuk berhasil dicatat pada ' . $now->format('H:i') . '. Jangan lupa lakukan On-Call Keluar saat tugas selesai.',
+                'data'    => $this->normalizeLembur($lembur->load('user.unitKerja')),
+            ], 200);
+        });
     }
 
     /**
@@ -277,69 +298,78 @@ class LemburController extends Controller
         $user = $request->user()->load('unitKerja');
         $now  = Carbon::now();
 
-        $lembur = LogLembur::where('user_id', $user->id)
-            ->where('jenis_lembur', 'On-Call')
-            ->whereNull('waktu_selesai_lembur')
-            ->latest()
-            ->first();
-        if (!$lembur) {
+        return DB::transaction(function () use ($request, $user, $now) {
+            User::whereKey($user->id)->lockForUpdate()->first();
+
+            $lembur = LogLembur::where('user_id', $user->id)
+                ->where('jenis_lembur', 'On-Call')
+                ->whereNull('waktu_selesai_lembur')
+                ->latest()
+                ->first();
+            if (!$lembur) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sesi On-Call aktif tidak ditemukan. Lakukan On-Call Masuk terlebih dahulu.',
+                ], 422);
+            }
+
+            // ✅ CEK RADIUS (seragam, dinamis dari Pengaturan Sistem)
+            $cekRadius = $this->verifikasiRadius($request, 'On-Call keluar');
+            if ($cekRadius !== true) return $cekRadius;
+
+            // Durasi otomatis: masuk → keluar
+            $waktuMulai  = Carbon::parse($lembur->waktu_mulai_lembur);
+            $durasiMenit = intdiv($now->getTimestamp() - $waktuMulai->getTimestamp(), 60);
+            $totalJam    = round($durasiMenit / 60, 2);
+
+            if ($durasiMenit < 1) {
+                return response()->json(['success' => false, 'message' => 'Durasi on-call belum tercatat (baru saja masuk).'], 422);
+            }
+
+            // Simpan foto on-call keluar ke disk privat
+            $file = $request->file('foto_keluar');
+            $path = $file->storeAs('oncall_keluar', 'oncall_keluar_' . ($user->nik ?? $user->id) . '_' . time() . '.' . $file->extension(), 'local');
+
+            try {
+                // ✅ AUTO CLOCK-OUT sesi dinas aktif (jika belum absen pulang)
+                $logAbsen = LogAbsensi::where('user_id', $user->id)
+                    ->whereNull('waktu_pulang')
+                    ->where('waktu_masuk', '>=', $now->copy()->subHours(36))
+                    ->latest('waktu_masuk')
+                    ->first();
+
+                $autoClockOut = false;
+                if ($logAbsen) {
+                    $logAbsen->waktu_pulang      = $now;
+                    $logAbsen->foto_pulang       = $path;
+                    $logAbsen->latitude_pulang   = $request->latitude;
+                    $logAbsen->longitude_pulang  = $request->longitude;
+                    $logAbsen->save();
+                    AbsensiController::recalculateStatus($logAbsen);
+                    $autoClockOut = true;
+                }
+
+                $lembur->update([
+                    'waktu_selesai_lembur' => $now,
+                    'total_jam_lembur'     => $totalJam,
+                    'latitude_keluar'      => $request->latitude,
+                    'longitude_keluar'     => $request->longitude,
+                    'foto_keluar'          => $path,
+                ]);
+            } catch (\Throwable $e) {
+                Storage::disk('local')->delete($path);
+                throw $e;
+            }
+
+            $responseData = $this->normalizeLembur($lembur->load('user.unitKerja'));
+            $responseData['auto_clock_out'] = $autoClockOut;
+
             return response()->json([
-                'success' => false,
-                'message' => 'Sesi On-Call aktif tidak ditemukan. Lakukan On-Call Masuk terlebih dahulu.',
-            ], 422);
-        }
-
-        // ✅ CEK RADIUS (seragam, dinamis dari Pengaturan Sistem)
-        $cekRadius = $this->verifikasiRadius($request, 'On-Call keluar');
-        if ($cekRadius !== true) return $cekRadius;
-
-        // Durasi otomatis: masuk → keluar
-        $waktuMulai  = Carbon::parse($lembur->waktu_mulai_lembur);
-        $durasiMenit = intdiv($now->getTimestamp() - $waktuMulai->getTimestamp(), 60);
-        $totalJam    = round($durasiMenit / 60, 2);
-
-        if ($durasiMenit < 1) {
-            return response()->json(['success' => false, 'message' => 'Durasi on-call belum tercatat (baru saja masuk).'], 422);
-        }
-
-        // Simpan foto on-call keluar (terpisah)
-        $file = $request->file('foto_keluar');
-        $path = $file->storeAs('oncall_keluar', 'oncall_keluar_' . ($user->nik ?? $user->id) . '_' . time() . '.' . $file->extension(), 'public');
-
-        // ✅ AUTO CLOCK-OUT sesi dinas aktif (jika belum absen pulang)
-        $logAbsen = LogAbsensi::where('user_id', $user->id)
-            ->whereNull('waktu_pulang')
-            ->where('waktu_masuk', '>=', $now->copy()->subHours(36))
-            ->latest('waktu_masuk')
-            ->first();
-
-        $autoClockOut = false;
-        if ($logAbsen) {
-            $logAbsen->waktu_pulang      = $now;
-            $logAbsen->foto_pulang       = $path;
-            $logAbsen->latitude_pulang   = $request->latitude;
-            $logAbsen->longitude_pulang  = $request->longitude;
-            $logAbsen->save();
-            AbsensiController::recalculateStatus($logAbsen);
-            $autoClockOut = true;
-        }
-
-        $lembur->update([
-            'waktu_selesai_lembur' => $now,
-            'total_jam_lembur'     => $totalJam,
-            'latitude_keluar'      => $request->latitude,
-            'longitude_keluar'     => $request->longitude,
-            'foto_keluar'          => $path,
-        ]);
-
-        $responseData = $this->normalizeLembur($lembur->load('user.unitKerja'));
-        $responseData['auto_clock_out'] = $autoClockOut;
-
-        return response()->json([
-            'success' => true,
-            'message' => ($autoClockOut ? '✓ Absen pulang tercatat otomatis. ' : '') . '✓ On-Call selesai dicatat.',
-            'data'    => $responseData,
-        ], 200);
+                'success' => true,
+                'message' => ($autoClockOut ? '✓ Absen pulang tercatat otomatis. ' : '') . '✓ On-Call selesai dicatat.',
+                'data'    => $responseData,
+            ], 200);
+        });
     }
 
     /** Cek sesi on-call aktif (untuk tombol dinamis di mobile). */
@@ -584,6 +614,10 @@ class LemburController extends Controller
 
         $lembur = LogLembur::with('user')->findOrFail($id);
 
+        if ((int) $lembur->user_id === (int) $user->id && !$user->isSuperadmin() && !$user->isDirektur()) {
+            return response()->json(['success' => false, 'message' => 'Anda tidak dapat memvalidasi pengajuan lembur milik sendiri.'], 403);
+        }
+
         if (in_array($user->role, ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'])) {
             $unitIds = $user->managesUnits()->pluck('master_unit_kerjas.id');
             if ($user->unit_kerja_id && !$unitIds->contains($user->unit_kerja_id)) {
@@ -599,6 +633,10 @@ class LemburController extends Controller
 
         if (!in_array($lembur->status_validasi, ['Menunggu', 'Pending'])) {
             return response()->json(['success' => false, 'message' => 'Sudah divalidasi sebelumnya.'], 422);
+        }
+
+        if ($map[$norm] === 'Disetujui' && $lembur->waktu_selesai_lembur === null) {
+            return response()->json(['success' => false, 'message' => 'Sesi On-Call masih berjalan dan belum memiliki jam selesai.'], 422);
         }
 
         $lembur->status_validasi  = $map[$norm];
@@ -723,61 +761,65 @@ class LemburController extends Controller
             ], 422);
         }
 
-        // Hitung saldo tersedia (konsisten dengan getBankJam: Saldo Awal + Lembur Aplikasi - Terpakai - Pending)
-        $saldoAwalMenit = (int) ($user->saldo_awal_lembur_menit ?? 0);
-        $menitLemburAplikasi = (int) round(
-            LogLembur::where('user_id', $user->id)
+        return DB::transaction(function () use ($request, $user) {
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            // Hitung saldo tersedia (konsisten dengan getBankJam: Saldo Awal + Lembur Aplikasi - Terpakai - Pending)
+            $saldoAwalMenit = (int) ($lockedUser->saldo_awal_lembur_menit ?? 0);
+            $menitLemburAplikasi = (int) round(
+                LogLembur::where('user_id', $lockedUser->id)
+                    ->where('status_validasi', 'Disetujui')
+                    ->sum('total_jam_lembur') * 60
+            );
+            $earnedMinutes = $saldoAwalMenit + $menitLemburAplikasi;
+            $usedMinutes = (int) PengambilanLembur::where('user_id', $lockedUser->id)
                 ->where('status_validasi', 'Disetujui')
-                ->sum('total_jam_lembur') * 60
-        );
-        $earnedMinutes = $saldoAwalMenit + $menitLemburAplikasi;
-        $usedMinutes = (int) PengambilanLembur::where('user_id', $user->id)
-            ->where('status_validasi', 'Disetujui')
-            ->sum('durasi_menit');
-        $pendingMinutes = (int) PengambilanLembur::where('user_id', $user->id)
-            ->where('status_validasi', 'Pending')
-            ->sum('durasi_menit');
+                ->sum('durasi_menit');
+            $pendingMinutes = (int) PengambilanLembur::where('user_id', $lockedUser->id)
+                ->where('status_validasi', 'Pending')
+                ->sum('durasi_menit');
 
-        $saldoTersedia = max(0, $earnedMinutes - $usedMinutes - $pendingMinutes);
+            $saldoTersedia = max(0, $earnedMinutes - $usedMinutes - $pendingMinutes);
 
-        if ($request->durasi_menit > $saldoTersedia) {
-            $jam   = intdiv($saldoTersedia, 60);
-            $menit = $saldoTersedia % 60;
-            $teks  = ($jam > 0 ? "{$jam} jam " : '') . "{$menit} menit";
+            if ($request->durasi_menit > $saldoTersedia) {
+                $jam   = intdiv($saldoTersedia, 60);
+                $menit = $saldoTersedia % 60;
+                $teks  = ($jam > 0 ? "{$jam} jam " : '') . "{$menit} menit";
+                return response()->json([
+                    'success' => false,
+                    'message' => "Saldo jam lembur tidak mencukupi. Sisa saldo yang dapat diajukan: " . (trim($teks) ?: '0 menit') . ".",
+                ], 422);
+            }
+
+            // Cegah duplikasi di tanggal dan tipe yang sama jika masih Pending / Disetujui
+            $cekAda = PengambilanLembur::where('user_id', $lockedUser->id)
+                ->whereDate('tanggal_dinas', $request->tanggal_dinas)
+                ->where('tipe_pengambilan', $request->tipe_pengambilan)
+                ->whereIn('status_validasi', ['Pending', 'Disetujui'])
+                ->exists();
+
+            if ($cekAda) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda sudah memiliki pengajuan pengambilan jam aktif untuk tanggal dinas tersebut.',
+                ], 422);
+            }
+
+            $pengambilan = PengambilanLembur::create([
+                'user_id'          => $lockedUser->id,
+                'tanggal_dinas'    => $request->tanggal_dinas,
+                'tipe_pengambilan' => $request->tipe_pengambilan,
+                'durasi_menit'     => $request->durasi_menit,
+                'keterangan'       => $request->keterangan,
+                'status_validasi'  => 'Pending',
+            ]);
+
             return response()->json([
-                'success' => false,
-                'message' => "Saldo jam lembur tidak mencukupi. Sisa saldo yang dapat diajukan: " . (trim($teks) ?: '0 menit') . ".",
-            ], 422);
-        }
-
-        // Cegah duplikasi di tanggal dan tipe yang sama jika masih Pending / Disetujui
-        $cekAda = PengambilanLembur::where('user_id', $user->id)
-            ->whereDate('tanggal_dinas', $request->tanggal_dinas)
-            ->where('tipe_pengambilan', $request->tipe_pengambilan)
-            ->whereIn('status_validasi', ['Pending', 'Disetujui'])
-            ->exists();
-
-        if ($cekAda) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Anda sudah memiliki pengajuan pengambilan jam aktif untuk tanggal dinas tersebut.',
-            ], 422);
-        }
-
-        $pengambilan = PengambilanLembur::create([
-            'user_id'          => $user->id,
-            'tanggal_dinas'    => $request->tanggal_dinas,
-            'tipe_pengambilan' => $request->tipe_pengambilan,
-            'durasi_menit'     => $request->durasi_menit,
-            'keterangan'       => $request->keterangan,
-            'status_validasi'  => 'Pending',
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Pengajuan pengambilan waktu lembur berhasil dikirim dan menunggu persetujuan atasan.',
-            'data'    => $this->normalizePengambilanJam($pengambilan->load('user.unitKerja')),
-        ], 200);
+                'success' => true,
+                'message' => 'Pengajuan pengambilan waktu lembur berhasil dikirim dan menunggu persetujuan atasan.',
+                'data'    => $this->normalizePengambilanJam($pengambilan->load('user.unitKerja')),
+            ], 200);
+        });
     }
 
     /**
@@ -882,6 +924,10 @@ class LemburController extends Controller
 
         $pengambilan = PengambilanLembur::with('user')->findOrFail($id);
 
+        if ((int) $pengambilan->user_id === (int) $user->id && !$user->isSuperadmin() && !$user->isDirektur()) {
+            return response()->json(['success' => false, 'message' => 'Anda tidak dapat memvalidasi pengajuan pengambilan jam milik sendiri.'], 403);
+        }
+
         if (in_array($user->role, ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'])) {
             $unitIds = $user->managesUnits()->pluck('master_unit_kerjas.id');
             if ($user->unit_kerja_id && !$unitIds->contains($user->unit_kerja_id)) {
@@ -920,8 +966,16 @@ class LemburController extends Controller
     {
         $pengaturan = PengaturanAplikasi::first();
 
-        if (!$pengaturan || !$pengaturan->latitude || !$pengaturan->longitude) {
-            return true;
+        if (
+            !$pengaturan ||
+            !$pengaturan->latitude ||
+            !$pengaturan->longitude ||
+            ((float) $pengaturan->latitude == 0.0 && (float) $pengaturan->longitude == 0.0)
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Titik koordinat lokasi instansi belum dikonfigurasi oleh administrator.',
+            ], 503);
         }
 
         $jarak = $this->calculateDistance(
@@ -973,7 +1027,7 @@ class LemburController extends Controller
         $fotoProfil = null;
         if ($user) {
             $pathFoto = $user->foto_profil ?? $user->foto ?? null;
-            $fotoProfil = $pathFoto ? url('storage/' . $pathFoto) : null;
+            $fotoProfil = PrivateMediaUrl::make($pathFoto);
         }
 
         // Format durasi detail: "120 Menit (2 Jam)" atau "100 Menit (1 Jam 40 Menit)"
@@ -1042,9 +1096,9 @@ class LemburController extends Controller
             'jarak_teks'    => $jarakTeks,
             'map_url'       => ($latLembur !== null && $lngLembur !== null) ? "https://www.google.com/maps?q={$latLembur},{$lngLembur}" : null,
 
-            'foto'            => $l->foto_masuk ? url('storage/' . $l->foto_masuk) : null,
-            'foto_masuk_url'  => $l->foto_masuk ? url('storage/' . $l->foto_masuk) : null,
-            'foto_keluar_url' => $l->foto_keluar ? url('storage/' . $l->foto_keluar) : null,
+            'foto'            => PrivateMediaUrl::make($l->foto_masuk),
+            'foto_masuk_url'  => PrivateMediaUrl::make($l->foto_masuk),
+            'foto_keluar_url' => PrivateMediaUrl::make($l->foto_keluar),
             'foto_profil'     => $fotoProfil,
 
             'user' => $user ? [
@@ -1074,7 +1128,7 @@ class LemburController extends Controller
         $fotoProfil = null;
         if ($user) {
             $pathFoto = $user->foto_profil ?? $user->foto ?? null;
-            $fotoProfil = $pathFoto ? url('storage/' . $pathFoto) : null;
+            $fotoProfil = PrivateMediaUrl::make($pathFoto);
         }
 
         $durasiMenit = (int) $p->durasi_menit;

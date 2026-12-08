@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Support\SpreadsheetSanitizer;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -74,16 +75,16 @@ class RekapLemburDibayarSheet implements FromArray, WithTitle, WithStyles, Shoul
 
             $data[] = [
                 $no++,
-                $r['nama'] ?? '-',
-                $r['nik'] ?? '-',
-                $r['unit'] ?? '-',
-                $r['jenis'] ?? '-',
-                $r['tanggal'] ?? '-',
-                $r['jam_masuk'] ?? '-',
-                $r['jam_keluar'] ?? '-',
-                $r['durasi'] ?? "{$menit} menit",
-                $r['status'] ?? '-',
-                $r['alasan'] ?? '-',
+                SpreadsheetSanitizer::cell($r['nama'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['nik'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['unit'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['jenis'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['tanggal'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['jam_masuk'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['jam_keluar'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['durasi'] ?? "{$menit} menit"),
+                SpreadsheetSanitizer::cell($r['status'] ?? '-'),
+                SpreadsheetSanitizer::cell($r['alasan'] ?? '-'),
             ];
         }
 
@@ -144,12 +145,12 @@ class RekapBankJamSheet implements FromArray, WithTitle, WithStyles, ShouldAutoS
         foreach ($this->dataBankJam as $b) {
             $data[] = [
                 $no++,
-                $b['nama'] ?? '-',
-                $b['nik'] ?? '-',
-                $b['unit'] ?? '-',
-                $b['jam_diperoleh_teks'] ?? '-',
-                $b['jam_digunakan_teks'] ?? '-',
-                $b['saldo_tersedia_teks'] ?? '-',
+                SpreadsheetSanitizer::cell($b['nama'] ?? '-'),
+                SpreadsheetSanitizer::cell($b['nik'] ?? '-'),
+                SpreadsheetSanitizer::cell($b['unit'] ?? '-'),
+                SpreadsheetSanitizer::cell($b['jam_diperoleh_teks'] ?? '-'),
+                SpreadsheetSanitizer::cell($b['jam_digunakan_teks'] ?? '-'),
+                SpreadsheetSanitizer::cell($b['saldo_tersedia_teks'] ?? '-'),
                 ($b['saldo_menit'] ?? 0) > 0 ? 'Memiliki Saldo' : 'Nol',
             ];
         }
@@ -162,15 +163,15 @@ class RekapBankJamSheet implements FromArray, WithTitle, WithStyles, ShouldAutoS
         foreach ($this->dataPengambilan as $p) {
             $data[] = [
                 $noPengambilan++,
-                $p['nama'] ?? '-',
-                $p['nik'] ?? '-',
-                $p['unit'] ?? '-',
-                $p['tanggal'] ?? '-',
-                $p['tipe_label'] ?? '-',
-                $p['durasi_teks'] ?? '-',
-                $p['status'] ?? '-',
-                $p['keterangan'] ?? '-',
-                $p['validator_nama'] ?? '-',
+                SpreadsheetSanitizer::cell($p['nama'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['nik'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['unit'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['tanggal'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['tipe_label'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['durasi_teks'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['status'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['keterangan'] ?? '-'),
+                SpreadsheetSanitizer::cell($p['validator_nama'] ?? '-'),
             ];
         }
 

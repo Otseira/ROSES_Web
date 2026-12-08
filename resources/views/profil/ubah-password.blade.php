@@ -46,7 +46,7 @@
                     <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
                         <i data-lucide="key" class="w-5 h-5"></i>
                     </div>
-                    <input type="password" name="password_baru" required class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-accent/20 focus:border-accent transition-all text-sm font-bold text-slate-800 placeholder-slate-400 outline-none" placeholder="Minimal 6 karakter">
+                    <input type="password" name="password_baru" required class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-accent/20 focus:border-accent transition-all text-sm font-bold text-slate-800 placeholder-slate-400 outline-none" placeholder="Minimal 8 karakter (huruf & angka)">
                 </div>
             </div>
 

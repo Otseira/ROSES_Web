@@ -9,7 +9,11 @@ use App\Models\MasterShift;
 use App\Models\PengaturanAplikasi;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class AbsensiController extends Controller
 {
@@ -28,212 +32,244 @@ class AbsensiController extends Controller
         $now   = Carbon::now();
         $today = $now->toDateString();
 
-        // ===== 1) GUARD SADAR-SESI =====
-        // Cek apakah ada log aktif (belum pulang) dari sesi yang JENDELANYA MASIH TERBUKA
-        $logAktif = LogAbsensi::with('roster.shift')
-            ->where('user_id', $user->id)
-            ->whereNull('waktu_pulang')
-            ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
-            ->first();
+        return DB::transaction(function () use ($request, $user, $now, $today) {
+            User::whereKey($user->id)->lockForUpdate()->first();
 
-        if ($logAktif) {
-            $masihDalamJendela = false;
+            // ===== 1) GUARD SADAR-SESI =====
+            // Cek apakah ada log aktif (belum pulang) dari sesi yang JENDELANYA MASIH TERBUKA
+            $logAktif = LogAbsensi::with('roster.shift')
+                ->where('user_id', $user->id)
+                ->whereNull('waktu_pulang')
+                ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
+                ->first();
 
-            if ($logAktif->roster_id) {
-                $rosterLog = $logAktif->roster;
-                if ($rosterLog) {
-                    [, $winEnd] = self::jendelaSesi($rosterLog);
-                    // Sesi masih aktif bila belum melewati jam pulang + 30 menit toleransi
-                    if ($now->lte($winEnd->copy()->addMinutes(30))) {
+            if ($logAktif) {
+                $masihDalamJendela = false;
+
+                if ($logAktif->roster_id) {
+                    $rosterLog = $logAktif->roster;
+                    if ($rosterLog) {
+                        [, $winEnd] = self::jendelaSesi($rosterLog);
+                        // Sesi masih aktif bila belum melewati jam pulang + 30 menit toleransi
+                        if ($now->lte($winEnd->copy()->addMinutes(30))) {
+                            $masihDalamJendela = true;
+                        }
+                    }
+                } else {
+                    // Log tanpa roster (Tanpa Jadwal) — anggap masih aktif bila < 16 jam
+                    if ($logAktif->waktu_masuk->diffInHours($now) < 16) {
                         $masihDalamJendela = true;
                     }
                 }
-            } else {
-                // Log tanpa roster (Tanpa Jadwal) — anggap masih aktif bila < 16 jam
-                if ($logAktif->waktu_masuk->diffInHours($now) < 16) {
-                    $masihDalamJendela = true;
+
+                if ($masihDalamJendela) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Sesi dinas Anda masih aktif. Lakukan absen pulang terlebih dahulu.',
+                    ], 422);
                 }
+                // Kalau sudah lewat jendela → izinkan absen sesi baru (anggap auto-pulang / lupa absen pulang)
             }
 
-            if ($masihDalamJendela) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Sesi dinas Anda masih aktif. Lakukan absen pulang terlebih dahulu.',
-                ], 422);
+            // ===== 2) Ambil semua sesi hari ini =====
+            $rostersHariIni = JadwalRoster::with('shift')
+                ->where('user_id', $user->id)
+                ->whereDate('tanggal_dinas', $today)
+                ->orderBy('sesi')
+                ->get();
+
+            if ($rostersHariIni->isEmpty()) {
+                $malam = $this->cariRosterShiftMalamAktif($user->id, $now);
+                if ($malam) $rostersHariIni = collect([$malam]);
             }
-            // Kalau sudah lewat jendela → izinkan absen sesi baru (anggap auto-pulang / lupa absen pulang)
-        }
 
-        // ===== 2) Ambil semua sesi hari ini =====
-        $rostersHariIni = JadwalRoster::with('shift')
-            ->where('user_id', $user->id)
-            ->whereDate('tanggal_dinas', $today)
-            ->orderBy('sesi')
-            ->get();
+            // Pre-query sesi yang sudah diabsen hari ini untuk mencegah query berulang dalam loop (N+1)
+            $usedRosterIds = $rostersHariIni->isNotEmpty()
+                ? LogAbsensi::whereIn('roster_id', $rostersHariIni->pluck('id'))
+                ->whereNotNull('waktu_masuk')
+                ->pluck('roster_id')
+                ->all()
+                : [];
 
-        if ($rostersHariIni->isEmpty()) {
-            $malam = $this->cariRosterShiftMalamAktif($user->id, $now);
-            if ($malam) $rostersHariIni = collect([$malam]);
-        }
+            // ===== 3) Cari sesi TARGET: dalam jendela & belum diabsen =====
+            $target = null;
+            $isPerubahanJadwal = false;
+            $manualShift = null;
+            $manualShiftTanggal = $today;
 
-        // Pre-query sesi yang sudah diabsen hari ini untuk mencegah query berulang dalam loop (N+1)
-        $usedRosterIds = $rostersHariIni->isNotEmpty()
-            ? LogAbsensi::whereIn('roster_id', $rostersHariIni->pluck('id'))
-            ->whereNotNull('waktu_masuk')
-            ->pluck('roster_id')
-            ->all()
-            : [];
-
-        // ===== 3) Cari sesi TARGET: dalam jendela & belum diabsen =====
-        $target = null;
-        foreach ($rostersHariIni as $r) {
-            if (in_array($r->id, $usedRosterIds)) continue;
-
-            [$winStart, $winEnd] = self::jendelaSesi($r);
-
-            // ✅ FIX: harus dalam jendela (bawah & atas)
-            if ($now->gte($winStart) && $now->lte($winEnd)) {
-                $target = $r;
-                break;
-            }
-        }
-
-        $isPerubahanJadwal = false;
-
-        // ===== 3.5) Auto-Detect Shift / Perubahan Jadwal Dinas =====
-        // Bila tidak cocok dengan jadwal saat ini (misal tukar dinas mendadak atau belum diupdate admin):
-        if (!$target) {
-            $matchedShift = null;
-
-            // Prioritas 1: Jika request mengirimkan shift_id tertentu (pilihan manual karyawan)
             if ($request->filled('shift_id')) {
-                $matchedShift = MasterShift::find($request->input('shift_id'));
+                $validatedShift = $this->validateManualShiftSelection($user, (int) $request->input('shift_id'), $now);
+                if ($validatedShift instanceof JsonResponse) {
+                    return $validatedShift;
+                }
+                [$manualShift, $manualShiftTanggal] = $validatedShift;
+
+                $matchingScheduled = $rostersHariIni->first(
+                    fn($r) => !in_array($r->id, $usedRosterIds) && (int) $r->shift_id === (int) $manualShift->id
+                );
+
+                if ($matchingScheduled) {
+                    $target = $matchingScheduled;
+                }
             }
 
-            // Prioritas 2: Deteksi otomatis shift aktif di unit kerja/RS yang sesuai jam kedatangan
-            if (!$matchedShift) {
-                $matchedShift = $this->cariShiftSesuaiWaktu($user, $now);
+            if (!$target && !$manualShift) {
+                foreach ($rostersHariIni as $r) {
+                    if (in_array($r->id, $usedRosterIds)) continue;
+
+                    [$winStart, $winEnd] = self::jendelaSesi($r);
+
+                    // ✅ FIX: harus dalam jendela (bawah & atas)
+                    if ($now->gte($winStart) && $now->lte($winEnd)) {
+                        $target = $r;
+                        break;
+                    }
+                }
             }
 
-            if ($matchedShift) {
-                // Cari apakah ada sesi jadwal hari ini yang belum diabsen (misal jadwal lama sebelum ditukar)
-                $unusedRoster = $rostersHariIni->first(fn($r) => !in_array($r->id, $usedRosterIds));
+            // ===== 3.5) Auto-Detect Shift / Perubahan Jadwal Dinas =====
+            // Bila tidak cocok dengan jadwal saat ini (misal tukar dinas mendadak atau belum diupdate admin):
+            if (!$target) {
+                $matchedShift = $manualShift ?? $this->cariShiftSesuaiWaktu($user, $now);
+                $targetTanggal = $manualShift ? $manualShiftTanggal : $today;
 
-                if ($unusedRoster) {
-                    // Update sesi lama yang belum terpakai ke shift aktual
-                    $unusedRoster->update([
-                        'shift_id'          => $matchedShift->id,
-                        'custom_jam_masuk'  => null,
-                        'custom_jam_pulang' => null,
-                        'custom_nama_shift' => null,
-                    ]);
-                    $unusedRoster->load('shift');
-                    $target = $unusedRoster;
-                } else {
-                    // Buat sesi jadwal dinas baru untuk hari ini
-                    $nextSesi = ($rostersHariIni->max('sesi') ?? 0) + 1;
-                    $target = JadwalRoster::create([
+                if ($matchedShift) {
+                    // Cari apakah ada sesi jadwal hari ini yang belum diabsen (misal jadwal lama sebelum ditukar)
+                    $unusedRoster = $rostersHariIni->first(fn($r) => !in_array($r->id, $usedRosterIds));
+                    $oldShiftId = $unusedRoster?->shift_id;
+
+                    if ($unusedRoster) {
+                        // Update sesi lama yang belum terpakai ke shift aktual
+                        $unusedRoster->update([
+                            'shift_id'          => $matchedShift->id,
+                            'custom_jam_masuk'  => null,
+                            'custom_jam_pulang' => null,
+                            'custom_nama_shift' => null,
+                        ]);
+                        $unusedRoster->load('shift');
+                        $target = $unusedRoster;
+                    } else {
+                        // Buat sesi jadwal dinas baru untuk hari ini
+                        $nextSesi = ($rostersHariIni->max('sesi') ?? 0) + 1;
+                        $target = JadwalRoster::create([
+                            'user_id'       => $user->id,
+                            'tanggal_dinas' => $targetTanggal,
+                            'sesi'          => $nextSesi > 0 ? $nextSesi : 1,
+                            'shift_id'      => $matchedShift->id,
+                        ]);
+                        $target->load('shift');
+                    }
+                    $isPerubahanJadwal = true;
+
+                    Log::info('ABSENSI_PERUBAHAN_SHIFT', [
                         'user_id'       => $user->id,
-                        'tanggal_dinas' => $today,
-                        'sesi'          => $nextSesi > 0 ? $nextSesi : 1,
-                        'shift_id'      => $matchedShift->id,
+                        'shift_lama_id' => $oldShiftId,
+                        'shift_baru_id' => $matchedShift->id,
+                        'roster_id'     => $target->id,
+                        'manual'        => $manualShift !== null,
+                        'ip'            => $request->ip(),
                     ]);
-                    $target->load('shift');
-                }
-                $isPerubahanJadwal = true;
-            }
-        }
-
-        // ===== 4) Jika masih tidak ada target, cek sesi yang AKAN DATANG / SELESAI =====
-        if (!$target) {
-            $sesiAkanDatang = null;
-            foreach ($rostersHariIni as $r) {
-                if (in_array($r->id, $usedRosterIds)) continue;
-
-                [$winStart,] = self::jendelaSesi($r);
-                if ($now->lt($winStart)) {
-                    $sesiAkanDatang = $r;
-                    break;
                 }
             }
 
-            $isLuarJadwalReq = $request->boolean('is_luar_jadwal') || $request->input('mode') === 'luar_jadwal';
+            // ===== 4) Jika masih tidak ada target, cek sesi yang AKAN DATANG / SELESAI =====
+            if (!$target) {
+                $sesiAkanDatang = null;
+                foreach ($rostersHariIni as $r) {
+                    if (in_array($r->id, $usedRosterIds)) continue;
 
-            if ($sesiAkanDatang && !$isLuarJadwalReq) {
-                [$winStart,] = self::jendelaSesi($sesiAkanDatang);
-                $jamMulai = $winStart->copy()->addMinutes(self::MASUK_CEPAT_MAKS_MENIT)->format('H:i');
-                return response()->json([
-                    'success' => false,
-                    'message' => "Belum waktunya absen. Sesi {$sesiAkanDatang->sesi} baru bisa diabsen mulai pukul {$jamMulai} (atau gunakan menu Tukar Shift jika ada perubahan jadwal dinas).",
-                ], 422);
+                    [$winStart,] = self::jendelaSesi($r);
+                    if ($now->lt($winStart)) {
+                        $sesiAkanDatang = $r;
+                        break;
+                    }
+                }
+
+                $isLuarJadwalReq = $request->boolean('is_luar_jadwal') || $request->input('mode') === 'luar_jadwal';
+
+                if ($sesiAkanDatang && !$isLuarJadwalReq) {
+                    [$winStart,] = self::jendelaSesi($sesiAkanDatang);
+                    $jamMulai = $winStart->copy()->addMinutes(self::MASUK_CEPAT_MAKS_MENIT)->format('H:i');
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Belum waktunya absen. Sesi {$sesiAkanDatang->sesi} baru bisa diabsen mulai pukul {$jamMulai} (atau gunakan menu Tukar Shift jika ada perubahan jadwal dinas).",
+                    ], 422);
+                }
+
+                // Semua sesi sudah selesai → arahkan ke On-Call atau opsi tukar shift
+                $logSelesaiHariIni = LogAbsensi::where('user_id', $user->id)
+                    ->whereDate('waktu_masuk', $today)
+                    ->whereNotNull('waktu_pulang')
+                    ->exists();
+
+                if (($rostersHariIni->isNotEmpty() || $logSelesaiHariIni) && !$isLuarJadwalReq) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Absensi jadwal dinas hari ini sudah selesai. Untuk tugas tambahan setelah pulang, gunakan menu On-Call atau pilih Tukar Shift jika dinas pengganti.',
+                    ], 422);
+                }
             }
 
-            // Semua sesi sudah selesai → arahkan ke On-Call atau opsi tukar shift
-            $logSelesaiHariIni = LogAbsensi::where('user_id', $user->id)
-                ->whereDate('waktu_masuk', $today)
-                ->whereNotNull('waktu_pulang')
-                ->exists();
+            // ===== 5) Cek radius =====
+            $cekRadius = $this->verifikasiRadius($request, 'Absen masuk');
+            if ($cekRadius !== true) return $cekRadius;
 
-            if (($rostersHariIni->isNotEmpty() || $logSelesaiHariIni) && !$isLuarJadwalReq) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Absensi jadwal dinas hari ini sudah selesai. Untuk tugas tambahan setelah pulang, gunakan menu On-Call atau pilih Tukar Shift jika dinas pengganti.',
-                ], 422);
+            $fotoPath = $request->hasFile('foto')
+                ? $request->file('foto')->store('absensi/masuk', 'local')
+                : null;
+
+            $jenisAbsen = $isPerubahanJadwal
+                ? 'perubahan_jadwal'
+                : ($target ? 'dalam_radius' : 'luar_jadwal');
+
+            try {
+                // ===== 6) Simpan log =====
+                $log = LogAbsensi::create([
+                    'user_id'          => $user->id,
+                    'roster_id'        => $target?->id,
+                    'tanggal_dinas'    => $target?->tanggal_dinas ?? $today,
+                    'waktu_masuk'      => $now,
+                    'latitude_masuk'   => $request->latitude,
+                    'longitude_masuk'  => $request->longitude,
+                    'foto_masuk'       => $fotoPath,
+                    'ip_address_masuk' => $request->ip(),
+                    'jenis_absen'      => $jenisAbsen,
+                    'menit_terlambat'  => 0,
+                    'status_kehadiran' => 'Tanpa Jadwal',
+                ]);
+
+                self::recalculateStatus($log);
+            } catch (\Throwable $e) {
+                if ($fotoPath) {
+                    Storage::disk('local')->delete($fotoPath);
+                }
+                throw $e;
             }
-        }
 
-        // ===== 5) Cek radius =====
-        $cekRadius = $this->verifikasiRadius($request, 'Absen masuk');
-        if ($cekRadius !== true) return $cekRadius;
+            $namaShiftTeks = $target?->shift?->nama_shift ?? $target?->custom_nama_shift ?? ($target ? ('Sesi ' . ($target->sesi ?? 1)) : 'Tanpa Jadwal');
 
-        $fotoPath = $request->hasFile('foto')
-            ? $request->file('foto')->store('absensi/masuk', 'public')
-            : null;
+            if ($isPerubahanJadwal) {
+                $pesan = "Absen masuk berhasil dicatat ({$namaShiftTeks} - Perubahan Jadwal).";
+            } elseif ($target) {
+                $pesan = "Absen masuk berhasil dicatat ({$namaShiftTeks}).";
+            } else {
+                $pesan = 'Absen masuk dicatat. Belum ada jadwal dinas — status akan menyesuaikan setelah jadwal dibuat.';
+            }
 
-        $jenisAbsen = $isPerubahanJadwal
-            ? 'perubahan_jadwal'
-            : ($target ? 'dalam_radius' : 'luar_jadwal');
-
-        // ===== 6) Simpan log =====
-        $log = LogAbsensi::create([
-            'user_id'          => $user->id,
-            'roster_id'        => $target?->id,
-            'tanggal_dinas'    => $target?->tanggal_dinas ?? $today,
-            'waktu_masuk'      => $now,
-            'latitude_masuk'   => $request->latitude,
-            'longitude_masuk'  => $request->longitude,
-            'foto_masuk'       => $fotoPath,
-            'ip_address_masuk' => $request->ip(),
-            'jenis_absen'      => $jenisAbsen,
-            'menit_terlambat'  => 0,
-            'status_kehadiran' => 'Tanpa Jadwal',
-        ]);
-
-        self::recalculateStatus($log);
-
-        $namaShiftTeks = $target?->shift?->nama_shift ?? $target?->custom_nama_shift ?? ($target ? ('Sesi ' . ($target->sesi ?? 1)) : 'Tanpa Jadwal');
-
-        if ($isPerubahanJadwal) {
-            $pesan = "Absen masuk berhasil dicatat ({$namaShiftTeks} - Perubahan Jadwal).";
-        } elseif ($target) {
-            $pesan = "Absen masuk berhasil dicatat ({$namaShiftTeks}).";
-        } else {
-            $pesan = 'Absen masuk dicatat. Belum ada jadwal dinas — status akan menyesuaikan setelah jadwal dibuat.';
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => $pesan,
-            'data' => [
-                'waktu_masuk'          => $now->format('H:i'),
-                'roster_ada'           => $target !== null,
-                'sesi'                 => $target?->sesi ?? null,
-                'nama_shift'           => $namaShiftTeks,
-                'is_perubahan_jadwal'  => $isPerubahanJadwal,
-                'status'               => $log->status_kehadiran,
-                'menit_terlambat'      => $log->menit_terlambat,
-            ],
-        ]);
+            return response()->json([
+                'success' => true,
+                'message' => $pesan,
+                'data' => [
+                    'waktu_masuk'          => $now->format('H:i'),
+                    'roster_ada'           => $target !== null,
+                    'sesi'                 => $target?->sesi ?? null,
+                    'nama_shift'           => $namaShiftTeks,
+                    'is_perubahan_jadwal'  => $isPerubahanJadwal,
+                    'status'               => $log->status_kehadiran,
+                    'menit_terlambat'      => $log->menit_terlambat,
+                ],
+            ]);
+        });
     }
 
     /**
@@ -248,41 +284,52 @@ class AbsensiController extends Controller
         $user = $request->user();
         $now  = Carbon::now();
 
-        $logAktif = LogAbsensi::where('user_id', $user->id)
-            ->whereNull('waktu_pulang')
-            ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
-            ->first();
+        return DB::transaction(function () use ($request, $user, $now) {
+            User::whereKey($user->id)->lockForUpdate()->first();
 
-        if (!$logAktif) {
+            $logAktif = LogAbsensi::where('user_id', $user->id)
+                ->whereNull('waktu_pulang')
+                ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
+                ->first();
+
+            if (!$logAktif) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda belum melakukan absen masuk.',
+                ], 422);
+            }
+
+            // ✅ CEK RADIUS (selalu membaca nilai TERBARU dari Pengaturan Sistem)
+            $cekRadius = $this->verifikasiRadius($request, 'Absen pulang');
+            if ($cekRadius !== true) return $cekRadius;
+
+            $fotoPath = $request->hasFile('foto')
+                ? $request->file('foto')->store('absensi/pulang', 'local')
+                : null;
+
+            try {
+                $logAktif->update([
+                    'waktu_pulang'      => $now,
+                    'latitude_pulang'   => $request->latitude,
+                    'longitude_pulang'  => $request->longitude,
+                    'foto_pulang'       => $fotoPath,
+                    'ip_address_pulang' => $request->ip(),
+                ]);
+
+                self::recalculateStatus($logAktif);
+            } catch (\Throwable $e) {
+                if ($fotoPath) {
+                    Storage::disk('local')->delete($fotoPath);
+                }
+                throw $e;
+            }
+
             return response()->json([
-                'success' => false,
-                'message' => 'Anda belum melakukan absen masuk.',
-            ], 422);
-        }
-
-        // ✅ CEK RADIUS (selalu membaca nilai TERBARU dari Pengaturan Sistem)
-        $cekRadius = $this->verifikasiRadius($request, 'Absen pulang');
-        if ($cekRadius !== true) return $cekRadius;
-
-        $fotoPath = $request->hasFile('foto')
-            ? $request->file('foto')->store('absensi/pulang', 'public')
-            : null;
-
-        $logAktif->update([
-            'waktu_pulang'      => $now,
-            'latitude_pulang'   => $request->latitude,
-            'longitude_pulang'  => $request->longitude,
-            'foto_pulang'       => $fotoPath,
-            'ip_address_pulang' => $request->ip(),
-        ]);
-
-        self::recalculateStatus($logAktif);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Absen pulang berhasil dicatat.',
-            'data'    => ['waktu_pulang' => $now->format('H:i')],
-        ]);
+                'success' => true,
+                'message' => 'Absen pulang berhasil dicatat.',
+                'data'    => ['waktu_pulang' => $now->format('H:i')],
+            ]);
+        });
     }
 
     public function infoShiftHariIni(Request $request)
@@ -474,13 +521,79 @@ class AbsensiController extends Controller
      *
      * @return true|JsonResponse  true = lolos, JsonResponse = tolak 403
      */
+    private function validateManualShiftSelection(User $user, int $shiftId, Carbon $now): array|JsonResponse
+    {
+        $shift = MasterShift::where('id', $shiftId)
+            ->whereNotNull('jam_masuk')
+            ->whereNotNull('jam_pulang')
+            ->where(function ($q) use ($user) {
+                $q->whereNull('unit_kerja_id');
+                if ($user->unit_kerja_id) {
+                    $q->orWhere('unit_kerja_id', $user->unit_kerja_id);
+                }
+            })
+            ->first();
+
+        if (!$shift) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Shift pilihan tidak ditemukan atau bukan untuk unit kerja Anda.',
+            ], 422);
+        }
+
+        $namaLow = strtolower(trim((string) ($shift->nama_shift ?? '')));
+        if ($namaLow === 'off' || str_contains($namaLow, 'libur')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Shift libur/off tidak dapat dipilih untuk absensi masuk.',
+            ], 422);
+        }
+
+        $today        = $now->toDateString();
+        $jamMasukStr  = substr((string) $shift->jam_masuk, 0, 5);
+        $jamPulangStr = substr((string) $shift->jam_pulang, 0, 5);
+        $isOvernight  = ($jamPulangStr < $jamMasukStr);
+
+        if ($isOvernight) {
+            if ($now->hour < 12) {
+                $shiftTanggal = $now->copy()->subDay()->toDateString();
+                $winStart = Carbon::parse($shiftTanggal . ' ' . $jamMasukStr)->subMinutes(self::MASUK_CEPAT_MAKS_MENIT);
+                $winEnd   = Carbon::parse($today . ' ' . $jamPulangStr);
+            } else {
+                $shiftTanggal = $today;
+                $winStart = Carbon::parse($shiftTanggal . ' ' . $jamMasukStr)->subMinutes(self::MASUK_CEPAT_MAKS_MENIT);
+                $winEnd   = Carbon::parse($now->copy()->addDay()->toDateString() . ' ' . $jamPulangStr);
+            }
+        } else {
+            $shiftTanggal = $today;
+            $winStart = Carbon::parse($shiftTanggal . ' ' . $jamMasukStr)->subMinutes(self::MASUK_CEPAT_MAKS_MENIT);
+            $winEnd   = Carbon::parse($shiftTanggal . ' ' . $jamPulangStr);
+        }
+
+        if ($now->lt($winStart) || $now->gt($winEnd)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Waktu saat ini tidak berada dalam jendela jam kerja shift yang dipilih.',
+            ], 422);
+        }
+
+        return [$shift, $shiftTanggal];
+    }
+
     private function verifikasiRadius(Request $request, string $label = 'Absensi')
     {
         $pengaturan = PengaturanAplikasi::first();
 
-        // Jika titik GPS kantor belum diatur, jangan mengunci karyawan
-        if (!$pengaturan || !$pengaturan->latitude || !$pengaturan->longitude) {
-            return true;
+        if (
+            !$pengaturan ||
+            !$pengaturan->latitude ||
+            !$pengaturan->longitude ||
+            ((float) $pengaturan->latitude == 0.0 && (float) $pengaturan->longitude == 0.0)
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Titik koordinat lokasi instansi belum dikonfigurasi oleh administrator.',
+            ], 503);
         }
 
         $jarak = $this->haversine(

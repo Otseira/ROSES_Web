@@ -118,7 +118,8 @@
                                 <i data-lucide="pencil" class="w-4 h-4"></i>
                             </a>
                             <form action="{{ route('master-unit.destroy', $unit->id) }}" method="POST"
-                                onsubmit="return confirm('Apakah Anda yakin ingin menghapus unit kerja \'{{ $unit->nama_unit }}\'?');">
+                                data-unit-name="{{ $unit->nama_unit }}"
+                                onsubmit="return confirm('Apakah Anda yakin ingin menghapus unit kerja \'' + this.dataset.unitName + '\'?');">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"

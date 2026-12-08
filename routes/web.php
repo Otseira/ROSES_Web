@@ -23,10 +23,15 @@ use App\Http\Controllers\WebMobileController;
 Route::get('/', [WebAuthController::class, 'showLogin'])->name('login');
 Route::get('/login', [WebAuthController::class, 'showLogin'])->name('login.form');
 
-// Proses Login dengan RATE LIMITING (Maksimal 5 percobaan per 1 menit)
+// Proses Login dengan RATE LIMITING
 Route::post('/login', [WebAuthController::class, 'login'])
-    ->middleware('throttle:5,1')
+    ->middleware('throttle:login')
     ->name('login.post');
+
+// Penyajian Media Privat via Temporary Signed URL
+Route::get('/media/private', [\App\Http\Controllers\MediaController::class, 'show'])
+    ->middleware('signed')
+    ->name('media.private');
 
 /*
 |--------------------------------------------------------------------------
@@ -35,49 +40,54 @@ Route::post('/login', [WebAuthController::class, 'login'])
 */
 Route::middleware('auth')->group(function () {
 
-    // 1. Logout
+    // 1. Logout (tetap diizinkan meski akun baru saja dinonaktifkan)
     Route::post('/logout', [WebAuthController::class, 'logout'])->name('logout');
 
-    // 2. Dashboard
-    Route::get('/dashboard', [WebDashboardController::class, 'index'])->name('dashboard');
-    Route::get('/dashboard/ringkasan-karyawan', [WebDashboardController::class, 'ringkasanKaryawan'])->name('dashboard.ringkasanKaryawan');
-    Route::get('/dashboard/karyawan-hari-ini',  [WebDashboardController::class, 'karyawanHariIni'])->name('dashboard.karyawanHariIni');
-
-    // 3. Operasional (Roster & Monitoring)
-    Route::get('/roster', [WebRosterController::class, 'index'])->name('roster.index');
-    Route::post('/roster/bulk-store', [WebRosterController::class, 'bulkStore'])->name('roster.bulk-store');
-    Route::post('/roster/copy-previous', [WebRosterController::class, 'copyPrevious'])->name('roster.copy-previous'); // <-- BARIS BARU
-    Route::get('/monitoring', [WebMonitoringController::class, 'index'])->name('monitoring.index');
-
-    // 4. Master Data
-    Route::resource('master-pegawai', WebPegawaiController::class, ['names' => 'master-pegawai']);
-    Route::resource('master-shift', WebShiftController::class, ['names' => 'master-shift']);
-    Route::resource('master-unit', WebUnitKerjaController::class, ['names' => 'master-unit']);
-
-    // 5. Hak Akses (Role Management)
-    Route::get('/hak-akses', [WebHakAksesController::class, 'index'])->name('hak-akses.index');
-    Route::get('/hak-akses/{user}/edit', [WebHakAksesController::class, 'edit'])->name('hak-akses.edit');
-    Route::put('/hak-akses/{user}', [WebHakAksesController::class, 'update'])->name('hak-akses.update');
-
-    // 6. Laporan Payroll 
-    Route::prefix('laporan-payroll')->name('laporan-payroll.')->group(function () {
-        Route::get('/', [WebLaporanController::class, 'index'])->name('index');
-        Route::get('/excel', [WebLaporanController::class, 'exportExcel'])->name('excel');
-        Route::get('/pdf', [WebLaporanController::class, 'exportPdf'])->name('pdf');
-        Route::get('/lembur', [WebLaporanController::class, 'rekapLembur'])->name('lembur');
-        Route::get('/lembur/excel', [WebLaporanController::class, 'exportLemburExcel'])->name('lembur.excel');
-        Route::post('/lembur/validasi/{id}', [WebLaporanController::class, 'prosesValidasiLemburWeb'])->name('lembur.validasi');
-        Route::post('/lembur/validasi-pengambilan/{id}', [WebLaporanController::class, 'prosesValidasiPengambilanWeb'])->name('lembur.validasi-pengambilan');
-        Route::post('/lembur/saldo-manual/{userId}', [WebLaporanController::class, 'updateSaldoManual'])->name('lembur.saldo-manual');
+    // Manajemen Profil & Password User (untuk semua akun aktif)
+    Route::middleware('active.user')->group(function () {
+        Route::get('/profil/ubah-password', [WebAuthController::class, 'editPassword'])->name('profil.ubah-password');
+        Route::post('/profil/ubah-password', [WebAuthController::class, 'updatePassword'])->name('profil.update-password');
     });
 
-    // 7. Pengaturan Aplikasi
-    Route::get('/pengaturan', [WebPengaturanController::class, 'index'])->name('pengaturan.index');
-    Route::put('/pengaturan/update', [WebPengaturanController::class, 'update'])->name('pengaturan.update');
+    // Area Manajemen Desktop (wajib role manajemen & akun aktif)
+    Route::middleware(['active.user', 'role.manajemen'])->group(function () {
+        // 2. Dashboard
+        Route::get('/dashboard', [WebDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/dashboard/ringkasan-karyawan', [WebDashboardController::class, 'ringkasanKaryawan'])->name('dashboard.ringkasanKaryawan');
+        Route::get('/dashboard/karyawan-hari-ini',  [WebDashboardController::class, 'karyawanHariIni'])->name('dashboard.karyawanHariIni');
 
-    // 8. Manajemen Profil & Password User
-    Route::get('/profil/ubah-password', [WebAuthController::class, 'editPassword'])->name('profil.ubah-password');
-    Route::post('/profil/ubah-password', [WebAuthController::class, 'updatePassword'])->name('profil.update-password');
+        // 3. Operasional (Roster & Monitoring)
+        Route::get('/roster', [WebRosterController::class, 'index'])->name('roster.index');
+        Route::post('/roster/bulk-store', [WebRosterController::class, 'bulkStore'])->name('roster.bulk-store');
+        Route::post('/roster/copy-previous', [WebRosterController::class, 'copyPrevious'])->name('roster.copy-previous');
+        Route::get('/monitoring', [WebMonitoringController::class, 'index'])->name('monitoring.index');
+
+        // 4. Master Data
+        Route::resource('master-pegawai', WebPegawaiController::class, ['names' => 'master-pegawai'])->except(['show']);
+        Route::resource('master-shift', WebShiftController::class, ['names' => 'master-shift'])->except(['show']);
+        Route::resource('master-unit', WebUnitKerjaController::class, ['names' => 'master-unit'])->except(['show']);
+
+        // 5. Hak Akses (Role Management)
+        Route::get('/hak-akses', [WebHakAksesController::class, 'index'])->name('hak-akses.index');
+        Route::get('/hak-akses/{user}/edit', [WebHakAksesController::class, 'edit'])->name('hak-akses.edit');
+        Route::put('/hak-akses/{user}', [WebHakAksesController::class, 'update'])->name('hak-akses.update');
+
+        // 6. Laporan Payroll 
+        Route::prefix('laporan-payroll')->name('laporan-payroll.')->group(function () {
+            Route::get('/', [WebLaporanController::class, 'index'])->name('index');
+            Route::get('/excel', [WebLaporanController::class, 'exportExcel'])->name('excel');
+            Route::get('/pdf', [WebLaporanController::class, 'exportPdf'])->name('pdf');
+            Route::get('/lembur', [WebLaporanController::class, 'rekapLembur'])->name('lembur');
+            Route::get('/lembur/excel', [WebLaporanController::class, 'exportLemburExcel'])->name('lembur.excel');
+            Route::post('/lembur/validasi/{id}', [WebLaporanController::class, 'prosesValidasiLemburWeb'])->name('lembur.validasi');
+            Route::post('/lembur/validasi-pengambilan/{id}', [WebLaporanController::class, 'prosesValidasiPengambilanWeb'])->name('lembur.validasi-pengambilan');
+            Route::post('/lembur/saldo-manual/{userId}', [WebLaporanController::class, 'updateSaldoManual'])->name('lembur.saldo-manual');
+        });
+
+        // 7. Pengaturan Aplikasi
+        Route::get('/pengaturan', [WebPengaturanController::class, 'index'])->name('pengaturan.index');
+        Route::put('/pengaturan/update', [WebPengaturanController::class, 'update'])->name('pengaturan.update');
+    });
 });
 
 /*
@@ -94,11 +104,13 @@ Route::prefix('app')->name('app.')->group(function () {
 
     // Autentikasi Khusus Web Mobile
     Route::get('/login', [WebMobileController::class, 'loginView'])->name('login');
-    Route::post('/login', [WebMobileController::class, 'loginAction'])->name('login.post');
+    Route::post('/login', [WebMobileController::class, 'loginAction'])
+        ->middleware('throttle:login')
+        ->name('login.post');
     Route::post('/logout', [WebMobileController::class, 'logout'])->name('logout');
 
     // Area Terproteksi Web Mobile
-    Route::middleware('auth')->group(function () {
+    Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/', [WebMobileController::class, 'index'])->name('index');
 
         // Internal Ajax/Fetch endpoints untuk Single Page Mobile Web

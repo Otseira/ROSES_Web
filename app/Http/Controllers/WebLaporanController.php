@@ -10,6 +10,7 @@ use App\Models\PengaturanAplikasi;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\RekapAbsensiPerKaryawanExport;
 use App\Exports\RekapLemburExport;
@@ -18,12 +19,16 @@ class WebLaporanController extends Controller
 {
     public function index(Request $request)
     {
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Halaman ini khusus untuk role manajemen.');
+        }
+
         $unit       = $request->input('unit');
         $tglMulai   = $request->input('tanggal_mulai');
         $tglSelesai = $request->input('tanggal_selesai');
 
         // === LOGIKA HAK AKSES MULTI-UNIT ===
-        $userLogin      = $request->user();
         $allowedUnitIds = $this->getAllowedUnitIds($userLogin);
 
         if ($allowedUnitIds !== null && $unit && !in_array($unit, $allowedUnitIds)) {
@@ -87,11 +92,15 @@ class WebLaporanController extends Controller
      */
     public function exportExcel(Request $request)
     {
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Fitur ini khusus untuk role manajemen.');
+        }
+
         $unit       = $request->input('unit');
         $tglMulai   = $request->input('tanggal_mulai');
         $tglSelesai = $request->input('tanggal_selesai');
 
-        $userLogin      = $request->user();
         $allowedUnitIds = $this->getAllowedUnitIds($userLogin);
 
         if ($allowedUnitIds !== null && $unit && !in_array($unit, $allowedUnitIds)) {
@@ -143,11 +152,15 @@ class WebLaporanController extends Controller
 
     public function exportPdf(Request $request)
     {
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Fitur ini khusus untuk role manajemen.');
+        }
+
         $unit       = $request->input('unit');
         $tglMulai   = $request->input('tanggal_mulai');
         $tglSelesai = $request->input('tanggal_selesai');
 
-        $userLogin      = $request->user();
         $allowedUnitIds = $this->getAllowedUnitIds($userLogin);
 
         if ($allowedUnitIds !== null && $unit && !in_array($unit, $allowedUnitIds)) {
@@ -404,6 +417,9 @@ class WebLaporanController extends Controller
 
     private function getAllowedUnitIds($user): ?array
     {
+        if (!$user || !$user->canValidasi()) {
+            return [];
+        }
         if ($user->hasGlobalAccess()) {
             return null;
         }
@@ -591,7 +607,10 @@ class WebLaporanController extends Controller
 
     public function rekapLembur(Request $request)
     {
-        $userLogin      = $request->user();
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Halaman ini khusus untuk role manajemen.');
+        }
         $allowedUnitIds = $this->getAllowedUnitIds($userLogin);
 
         $bulan        = (int) $request->input('bulan', now()->month);
@@ -816,6 +835,10 @@ class WebLaporanController extends Controller
 
         $lembur = LogLembur::with('user')->findOrFail($id);
 
+        if ((int) $lembur->user_id === (int) $user->id && !$user->isSuperadmin() && !$user->isDirektur()) {
+            abort(403, 'Anda tidak dapat memvalidasi pengajuan lembur milik sendiri.');
+        }
+
         if (in_array($user->role, ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'])) {
             $allowed = $this->getAllowedUnitIds($user);
             if ($allowed !== null && !in_array($lembur->user->unit_kerja_id, $allowed)) {
@@ -823,12 +846,30 @@ class WebLaporanController extends Controller
             }
         }
 
-        $lembur->update([
-            'status_validasi'  => $request->status,
-            'catatan_validasi' => $request->catatan,
-            'divalidasi_oleh'  => $user->id,
-            'divalidasi_pada'  => now(),
-        ]);
+        $errorMsg = DB::transaction(function () use ($request, $user, $id) {
+            $locked = LogLembur::whereKey($id)->lockForUpdate()->firstOrFail();
+
+            if (!in_array($locked->status_validasi, ['Pending', 'Menunggu'], true)) {
+                return 'Pengajuan lembur ini sudah divalidasi sebelumnya.';
+            }
+
+            if ($request->status === 'Disetujui' && $locked->waktu_selesai_lembur === null) {
+                return 'Sesi On-Call masih berjalan dan belum memiliki jam selesai.';
+            }
+
+            $locked->update([
+                'status_validasi'  => $request->status,
+                'catatan_validasi' => $request->catatan,
+                'divalidasi_oleh'  => $user->id,
+                'divalidasi_pada'  => now(),
+            ]);
+
+            return null;
+        });
+
+        if ($errorMsg !== null) {
+            return redirect()->back()->withErrors([$errorMsg]);
+        }
 
         return redirect()->back()->with('success', "Pengajuan lembur berhasil divalidasi ({$request->status}).");
     }
@@ -847,6 +888,10 @@ class WebLaporanController extends Controller
 
         $pengambilan = PengambilanLembur::with('user')->findOrFail($id);
 
+        if ((int) $pengambilan->user_id === (int) $user->id && !$user->isSuperadmin() && !$user->isDirektur()) {
+            abort(403, 'Anda tidak dapat memvalidasi pengajuan pengambilan waktu milik sendiri.');
+        }
+
         if (in_array($user->role, ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'])) {
             $allowed = $this->getAllowedUnitIds($user);
             if ($allowed !== null && !in_array($pengambilan->user->unit_kerja_id, $allowed)) {
@@ -854,12 +899,45 @@ class WebLaporanController extends Controller
             }
         }
 
-        $pengambilan->update([
-            'status_validasi'  => $request->status,
-            'catatan_validasi' => $request->catatan,
-            'divalidasi_oleh'  => $user->id,
-            'divalidasi_pada'  => now(),
-        ]);
+        $errorMsg = DB::transaction(function () use ($request, $user, $id) {
+            $locked = PengambilanLembur::whereKey($id)->lockForUpdate()->firstOrFail();
+
+            if (!in_array($locked->status_validasi, ['Pending', 'Menunggu'], true)) {
+                return 'Pengajuan pengambilan waktu lembur ini sudah divalidasi sebelumnya.';
+            }
+
+            $targetUser = User::whereKey($locked->user_id)->lockForUpdate()->firstOrFail();
+
+            if ($request->status === 'Disetujui') {
+                $saldoAwal = (int) ($targetUser->saldo_awal_lembur_menit ?? 0);
+                $menitLembur = (int) round(
+                    LogLembur::where('user_id', $targetUser->id)
+                        ->where('status_validasi', 'Disetujui')
+                        ->sum('total_jam_lembur') * 60
+                );
+                $usedMenit = (int) PengambilanLembur::where('user_id', $targetUser->id)
+                    ->where('status_validasi', 'Disetujui')
+                    ->sum('durasi_menit');
+                $sisaBersih = max(0, ($saldoAwal + $menitLembur) - $usedMenit);
+
+                if ($locked->durasi_menit > $sisaBersih) {
+                    return "Saldo Bank Jam pegawai tidak mencukupi (tersedia {$sisaBersih} menit, diminta {$locked->durasi_menit} menit).";
+                }
+            }
+
+            $locked->update([
+                'status_validasi'  => $request->status,
+                'catatan_validasi' => $request->catatan,
+                'divalidasi_oleh'  => $user->id,
+                'divalidasi_pada'  => now(),
+            ]);
+
+            return null;
+        });
+
+        if ($errorMsg !== null) {
+            return redirect()->back()->withErrors([$errorMsg]);
+        }
 
         return redirect()->back()->with('success', "Pengajuan pengambilan waktu lembur berhasil divalidasi ({$request->status}).");
     }
@@ -876,6 +954,10 @@ class WebLaporanController extends Controller
 
         $targetUser = User::with('unitKerja')->findOrFail($userId);
 
+        if ((int) $targetUser->id === (int) $userLogin->id && !$userLogin->isSuperadmin() && !$userLogin->isDirektur()) {
+            abort(403, 'Anda tidak dapat mengubah saldo jam lembur milik sendiri.');
+        }
+
         if (in_array($userLogin->role, ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'])) {
             $allowed = $this->getAllowedUnitIds($userLogin);
             if ($allowed !== null && !in_array($targetUser->unit_kerja_id, $allowed)) {
@@ -888,19 +970,21 @@ class WebLaporanController extends Controller
             'keterangan'       => 'nullable|string|max:255',
         ]);
 
-        $targetUser->update([
-            'saldo_awal_lembur_menit' => (int) $request->saldo_awal_menit,
-            'keterangan_saldo_lembur' => $request->keterangan,
-            'updated_saldo_lembur_at' => now(),
-            'updated_saldo_lembur_by' => $userLogin->id,
-        ]);
+        $targetUser->saldo_awal_lembur_menit = (int) $request->saldo_awal_menit;
+        $targetUser->keterangan_saldo_lembur = $request->keterangan;
+        $targetUser->updated_saldo_lembur_at = now();
+        $targetUser->updated_saldo_lembur_by = $userLogin->id;
+        $targetUser->save();
 
         return redirect()->back()->with('success', "Saldo jam lembur untuk {$targetUser->name} berhasil diperbarui menjadi {$request->saldo_awal_menit} menit.");
     }
 
     public function exportLemburExcel(Request $request)
     {
-        $userLogin      = $request->user();
+        $userLogin = $request->user();
+        if (!$userLogin || !$userLogin->canValidasi()) {
+            abort(403, 'Akses ditolak. Fitur ini khusus untuk role manajemen.');
+        }
         $allowedUnitIds = $this->getAllowedUnitIds($userLogin);
 
         $bulan        = (int) $request->input('bulan', now()->month);

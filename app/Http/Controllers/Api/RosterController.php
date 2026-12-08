@@ -10,18 +10,26 @@ use App\Models\LogLembur;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class RosterController extends Controller
 {
     public function index(Request $request)
     {
+        $user = $request->user();
+        if (!$user || !$user->canValidasi()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Fitur ini hanya tersedia untuk role manajemen.',
+            ], 403);
+        }
+
         $request->validate([
             'bulan' => 'required|integer|between:1,12',
             'tahun' => 'required|integer|min:2020',
             'unit_kerja_id' => 'nullable|exists:master_unit_kerjas,id', // Tambahan untuk filter spesifik
         ]);
 
-        $user = $request->user();
         $bulan = $request->bulan;
         $tahun = $request->tahun;
 
@@ -114,14 +122,20 @@ class RosterController extends Controller
 
     public function bulkStore(Request $request)
     {
+        $user = $request->user();
+        if (!$user || !$user->canValidasi()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Fitur ini hanya tersedia untuk role manajemen.',
+            ], 403);
+        }
+
         $request->validate([
             'roster_data' => 'required|array',
             'roster_data.*.user_id' => 'required|exists:users,id',
             'roster_data.*.shift_id' => 'required|exists:master_shifts,id',
             'roster_data.*.tanggal' => 'required|date_format:Y-m-d',
         ]);
-
-        $user = $request->user();
 
         // === LOGIKA HAK AKSES MULTI-UNIT ===
         $allowedUnitIds = null;
@@ -149,6 +163,21 @@ class RosterController extends Controller
             ], 403);
         }
 
+        $targetUnitByUser = User::whereIn('id', $validUserIds)->pluck('unit_kerja_id', 'id');
+        $shiftIds = array_values(array_unique(array_column($request->roster_data, 'shift_id')));
+        $shiftMap = MasterShift::whereIn('id', $shiftIds)->get()->keyBy('id');
+
+        foreach ($request->roster_data as $data) {
+            $shift = $shiftMap->get((int) $data['shift_id']);
+            $empUnitId = $targetUnitByUser->get((int) $data['user_id']);
+            if (!$shift || ($shift->unit_kerja_id !== null && (int) $shift->unit_kerja_id !== (int) $empUnitId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Shift yang dipilih tidak valid atau bukan milik unit kerja pegawai.',
+                ], 422);
+            }
+        }
+
         DB::beginTransaction();
 
         try {
@@ -173,11 +202,12 @@ class RosterController extends Controller
                 'success' => true,
                 'message' => 'Seluruh jadwal roster berhasil disimpan dan dipublikasikan.',
             ], 200);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
+            Log::error('API_ROSTER_BULK_STORE_FAIL', ['message' => $e->getMessage()]);
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan sistem saat menyimpan jadwal: ' . $e->getMessage(),
+                'message' => 'Terjadi kesalahan internal saat menyimpan jadwal. Silakan coba lagi.',
             ], 500);
         }
     }

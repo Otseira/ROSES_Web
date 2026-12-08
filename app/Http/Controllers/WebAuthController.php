@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rules\Password;
 use App\Models\User;
 
 class WebAuthController extends Controller
@@ -18,7 +19,7 @@ class WebAuthController extends Controller
         // Jika user sudah login, langsung arahkan sesuai role
         if (Auth::check()) {
             $user = Auth::user();
-            if (in_array($user->role, ['staf', 'karyawan'])) {
+            if (!$user->canValidasi()) {
                 return redirect()->route('app.index');
             }
             return redirect()->intended('/dashboard');
@@ -56,8 +57,8 @@ class WebAuthController extends Controller
             ])->withInput($request->only('login'));
         }
 
-        // 4. Deteksi Role Staf/Karyawan untuk Pengalihan ke Web Mobile (/app)
-        $isMobileOnlyRole = in_array($user->role, ['staf', 'karyawan']);
+        // 4. Deteksi Role non-manajemen untuk Pengalihan ke Web Mobile (/app)
+        $isMobileOnlyRole = !$user->canValidasi();
 
         // 5. Cek Status Akun Aktif
         if (isset($user->is_active) && !$user->is_active) {
@@ -91,10 +92,9 @@ class WebAuthController extends Controller
         }
 
         // Jika user memilih Portal Web:
-        // Cek apakah role user dibatasi di dashboard desktop (misal staf/karyawan)
-        $blockedRoles = config('auth.blocked_web_roles', ['staf', 'karyawan']);
-        if (in_array($user->role, $blockedRoles)) {
-            Log::info('Staf dialihkan ke ROSES Mobile dari login web', ['user_id' => $user->id]);
+        // Cek apakah role user dibatasi di dashboard desktop (non-manajemen)
+        if (!$user->canValidasi()) {
+            Log::info('Non-manajemen dialihkan ke ROSES Mobile dari login web', ['user_id' => $user->id]);
             return redirect()->route('app.index')->with('info', 'Akses Dashboard Web dibatasi untuk manajemen. Anda telah dialihkan ke ROSES Mobile.');
         }
 
@@ -136,9 +136,9 @@ class WebAuthController extends Controller
     {
         $request->validate([
             'password_lama' => ['required', 'string'],
-            'password_baru' => ['required', 'string', 'min:6', 'confirmed'],
+            'password_baru' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
         ], [
-            'password_baru.min' => 'Kata sandi baru minimal harus 6 karakter.',
+            'password_baru.min'       => 'Kata sandi baru minimal harus 8 karakter.',
             'password_baru.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
         ]);
 
@@ -150,15 +150,20 @@ class WebAuthController extends Controller
         }
 
         // Simpan password baru
-        $user->update([
-            'password' => Hash::make($request->password_baru)
-        ]);
+        $user->password = Hash::make($request->password_baru);
+        $user->save();
+
+        $user->tokens()->delete();
+        if ($request->hasSession()) {
+            $request->session()->regenerate();
+        }
 
         Log::info('Kata sandi berhasil diperbarui', [
             'user_id' => $user->id,
             'nik' => $user->nik,
         ]);
 
-        return redirect('/dashboard')->with('success', 'Kata sandi Anda berhasil diperbarui demi keamanan.');
+        return redirect($user->canValidasi() ? '/dashboard' : route('app.index'))
+            ->with('success', 'Kata sandi Anda berhasil diperbarui demi keamanan.');
     }
 }

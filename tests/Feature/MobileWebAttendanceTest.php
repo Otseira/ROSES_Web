@@ -13,10 +13,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Tests\Concerns\BuildsSqliteTestSchema;
 use Tests\TestCase;
 
 class MobileWebAttendanceTest extends TestCase
 {
+    use BuildsSqliteTestSchema;
+
     private User $user;
 
     protected function setUp(): void
@@ -24,6 +27,7 @@ class MobileWebAttendanceTest extends TestCase
         parent::setUp();
 
         Storage::fake('public');
+        Storage::fake('local');
 
         $this->buildSqliteSchema();
 
@@ -39,7 +43,7 @@ class MobileWebAttendanceTest extends TestCase
             'radius_meter'  => 100,
         ]);
 
-        $this->user = User::create([
+        $this->user = User::forceCreate([
             'name'          => 'Staf Uji iPhone',
             'username'      => 'staf_iphone',
             'nik'           => '19990001',
@@ -49,143 +53,6 @@ class MobileWebAttendanceTest extends TestCase
             'password'      => bcrypt('password123'),
             'is_active'     => true,
         ]);
-    }
-
-    private function buildSqliteSchema(): void
-    {
-        Schema::dropAllTables();
-
-        Schema::create('master_unit_kerjas', function (Blueprint $table) {
-            $table->id();
-            $table->string('nama_unit');
-            $table->text('deskripsi')->nullable();
-            $table->string('jenis_lembur')->default('dibayar');
-            $table->timestamps();
-        });
-
-        Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->string('nik')->unique();
-            $table->string('username')->nullable()->unique();
-            $table->string('name');
-            $table->string('email')->unique();
-            $table->string('nomor_whatsapp')->nullable();
-            $table->string('role')->default('staf');
-            $table->unsignedBigInteger('unit_kerja_id')->nullable();
-            $table->boolean('is_active')->default(true);
-            $table->string('foto_profil')->nullable();
-            $table->integer('saldo_awal_lembur_menit')->default(0);
-            $table->text('keterangan_saldo_lembur')->nullable();
-            $table->timestamp('updated_saldo_lembur_at')->nullable();
-            $table->unsignedBigInteger('updated_saldo_lembur_by')->nullable();
-            $table->timestamp('email_verified_at')->nullable();
-            $table->string('password');
-            $table->rememberToken();
-            $table->timestamps();
-        });
-
-        Schema::create('pengaturan_aplikasis', function (Blueprint $table) {
-            $table->id();
-            $table->string('nama_instansi')->default('RSKB Ropanasuri');
-            $table->string('tagline')->nullable();
-            $table->string('logo')->nullable();
-            $table->string('splash_bg')->nullable();
-            $table->string('splash_bg_color')->nullable();
-            $table->string('latitude')->default('-0.9471');
-            $table->string('longitude')->default('100.3511');
-            $table->integer('radius_meter')->default(100);
-            $table->timestamps();
-        });
-
-        Schema::create('master_shifts', function (Blueprint $table) {
-            $table->id();
-            $table->string('nama_shift');
-            $table->string('jam_masuk');
-            $table->string('jam_pulang');
-            $table->integer('toleransi_terlambat_menit')->default(5);
-            $table->unsignedBigInteger('unit_kerja_id')->nullable();
-            $table->text('keterangan')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('jadwal_rosters', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('user_id');
-            $table->unsignedBigInteger('shift_id')->nullable();
-            $table->date('tanggal_dinas');
-            $table->integer('sesi')->default(1);
-            $table->string('custom_nama_shift')->nullable();
-            $table->string('custom_jam_masuk')->nullable();
-            $table->string('custom_jam_pulang')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('log_absensis', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('user_id')->nullable();
-            $table->unsignedBigInteger('roster_id')->nullable();
-            $table->date('tanggal_dinas')->nullable();
-            $table->dateTime('waktu_masuk')->nullable();
-            $table->dateTime('waktu_pulang')->nullable();
-            $table->decimal('latitude_masuk', 10, 8)->nullable();
-            $table->decimal('longitude_masuk', 11, 8)->nullable();
-            $table->decimal('latitude_pulang', 10, 8)->nullable();
-            $table->decimal('longitude_pulang', 11, 8)->nullable();
-            $table->string('foto_masuk')->nullable();
-            $table->string('foto_pulang')->nullable();
-            $table->string('ip_address_masuk')->nullable();
-            $table->string('ip_address_pulang')->nullable();
-            $table->string('jenis_absen')->nullable();
-            $table->integer('menit_terlambat')->default(0);
-            $table->string('status_kehadiran')->nullable();
-            $table->integer('durasi_kerja')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('log_lemburs', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('user_id');
-            $table->string('jenis_lembur')->nullable();
-            $table->dateTime('waktu_mulai_lembur')->nullable();
-            $table->dateTime('waktu_selesai_lembur')->nullable();
-            $table->decimal('total_jam_lembur', 8, 2)->nullable();
-            $table->string('status_validasi')->default('Pending');
-            $table->text('keterangan')->nullable();
-            $table->text('alasan_lembur')->nullable();
-            $table->decimal('latitude_masuk', 10, 8)->nullable();
-            $table->decimal('longitude_masuk', 11, 8)->nullable();
-            $table->decimal('latitude_keluar', 10, 8)->nullable();
-            $table->decimal('longitude_keluar', 11, 8)->nullable();
-            $table->string('foto_masuk')->nullable();
-            $table->string('foto_keluar')->nullable();
-            $table->decimal('accuracy_masuk', 8, 2)->nullable();
-            $table->boolean('is_mock_masuk')->default(false);
-            $table->unsignedBigInteger('divalidasi_oleh')->nullable();
-            $table->timestamp('divalidasi_pada')->nullable();
-            $table->string('catatan_validasi')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('pengambilan_lemburs', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('user_id');
-            $table->date('tanggal_dinas');
-            $table->string('tipe_pengambilan');
-            $table->integer('durasi_menit');
-            $table->text('keterangan')->nullable();
-            $table->string('status_validasi')->default('Pending');
-            $table->unsignedBigInteger('divalidasi_oleh')->nullable();
-            $table->timestamp('divalidasi_pada')->nullable();
-            $table->string('catatan_validasi')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('unit_kerja_users', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('user_id');
-            $table->unsignedBigInteger('master_unit_kerja_id');
-            $table->timestamps();
-        });
     }
 
     public function test_unauthenticated_app_api_renders_json_not_html(): void
@@ -694,7 +561,7 @@ class MobileWebAttendanceTest extends TestCase
             'jenis_lembur' => 'ganti_jam',
         ]);
 
-        $stafGanti = User::create([
+        $stafGanti = User::forceCreate([
             'name'                    => 'Staf Farmasi',
             'username'                => 'staf_farmasi',
             'nik'                     => '19990002',
@@ -706,7 +573,7 @@ class MobileWebAttendanceTest extends TestCase
             'saldo_awal_lembur_menit' => 120,
         ]);
 
-        $kaUnit = User::create([
+        $kaUnit = User::forceCreate([
             'name'          => 'Ka Unit Farmasi',
             'username'      => 'ka_farmasi',
             'nik'           => '19990003',
@@ -764,7 +631,7 @@ class MobileWebAttendanceTest extends TestCase
 
     public function test_roster_unit_handles_custom_shift_safely(): void
     {
-        $kaUnit = User::create([
+        $kaUnit = User::forceCreate([
             'name'          => 'Ka Unit IGD',
             'username'      => 'ka_igd',
             'nik'           => '19990004',
@@ -809,7 +676,7 @@ class MobileWebAttendanceTest extends TestCase
             'jenis_lembur' => 'ganti_jam',
         ]);
 
-        $staf = User::create([
+        $staf = User::forceCreate([
             'name'                    => 'Staf RM',
             'username'                => 'staf_rm',
             'nik'                     => '19990005',
@@ -821,7 +688,7 @@ class MobileWebAttendanceTest extends TestCase
             'saldo_awal_lembur_menit' => 90,
         ]);
 
-        $admin = User::create([
+        $admin = User::forceCreate([
             'name'          => 'HRD Admin',
             'username'      => 'hrd_admin',
             'nik'           => '19990006',

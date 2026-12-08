@@ -7,6 +7,7 @@ use App\Models\MasterUnitKerja;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rules\Password;
 
 class WebPegawaiController extends Controller
 {
@@ -22,6 +23,7 @@ class WebPegawaiController extends Controller
      */
     public function index(Request $request)
     {
+        $this->authorizeManager($request);
         $userLogin = $request->user();
 
         $query = User::select(['id', 'nik', 'username', 'name', 'email', 'nomor_whatsapp', 'role', 'unit_kerja_id', 'is_active', 'foto_profil'])
@@ -104,24 +106,25 @@ class WebPegawaiController extends Controller
             'name'           => 'required|string|max:255',
             'unit_kerja_id'  => 'required|exists:master_unit_kerjas,id',
             'role'           => 'required|string|in:staf,kepala_unit,penanggung_jawab,manajer,manager,direktur,hrd,superadmin',
-            'password'       => 'required|string|min:6',
+            'password'       => ['required', 'string', Password::min(8)->letters()->numbers()],
 
             'manages_units'   => 'nullable|array',
             'manages_units.*' => 'exists:master_unit_kerjas,id',
         ]);
 
         DB::transaction(function () use ($request) {
-            $user = User::create([
+            $user = new User([
                 'nik'            => $request->nik,
                 'username'       => $request->username,
                 'name'           => $request->name,
                 'email'          => $request->email,
                 'nomor_whatsapp' => $request->nomor_whatsapp,
                 'unit_kerja_id'  => $request->unit_kerja_id,
-                'role'           => $request->role,
                 'password'       => Hash::make($request->password),
-                'is_active'      => true,
             ]);
+            $user->role      = $request->role;
+            $user->is_active = true;
+            $user->save();
 
             $rolesManajemen = ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'];
             if (in_array($request->role, $rolesManajemen) && $request->has('manages_units')) {
@@ -175,25 +178,31 @@ class WebPegawaiController extends Controller
             'name'           => 'required|string|max:255',
             'unit_kerja_id'  => 'required|exists:master_unit_kerjas,id',
             'role'           => 'required|string|in:staf,kepala_unit,penanggung_jawab,manajer,manager,direktur,hrd,superadmin',
-            'password'       => 'nullable|string|min:6',
+            'password'       => ['nullable', 'string', Password::min(8)->letters()->numbers()],
 
             'manages_units'   => 'nullable|array',
             'manages_units.*' => 'exists:master_unit_kerjas,id',
         ]);
 
         DB::transaction(function () use ($request, $master_pegawai) {
-            $master_pegawai->update([
+            $master_pegawai->fill([
                 'nik'            => $request->nik,
                 'username'       => $request->username,
                 'name'           => $request->name,
                 'email'          => $request->email,
                 'nomor_whatsapp' => $request->nomor_whatsapp,
                 'unit_kerja_id'  => $request->unit_kerja_id,
-                'role'           => $request->role,
             ]);
+            $master_pegawai->role = $request->role;
 
             if ($request->filled('password')) {
-                $master_pegawai->update(['password' => Hash::make($request->password)]);
+                $master_pegawai->password = Hash::make($request->password);
+            }
+
+            $master_pegawai->save();
+
+            if ($request->filled('password')) {
+                $master_pegawai->tokens()->delete();
             }
 
             $rolesManajemen = ['kepala_unit', 'penanggung_jawab', 'manajer', 'manager'];

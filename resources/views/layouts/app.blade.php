@@ -125,7 +125,7 @@
                 </a>
                 @endif
 
-                @if(in_array($userRole, ['superadmin', 'hrd', 'direktur', 'manajer', 'kepala_unit', 'penanggung_jawab']))
+                @if(auth()->user()->canValidasi())
                 <div x-show="sidebarOpen"
                     class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4 mt-6 px-3">Operasional &
                     Laporan</div>

@@ -298,7 +298,10 @@
                             @if($row['is_hadir'])
                                 <div class="flex items-center gap-2">
                                     @if($row['foto_masuk_url'])
-                                    <img src="{{ $row['foto_masuk_url'] }}" onclick="openImageModal('{{ $row['foto_masuk_url'] }}', 'Foto Masuk: {{ $row['nama'] }}')"
+                                    <img src="{{ $row['foto_masuk_url'] }}"
+                                        data-url="{{ $row['foto_masuk_url'] }}"
+                                        data-title="Foto Masuk: {{ $row['nama'] }}"
+                                        onclick="openImageModal(this.dataset.url, this.dataset.title)"
                                         class="w-8 h-8 rounded-lg object-cover cursor-pointer hover:opacity-80 transition-all border border-emerald-200 shadow-sm" title="Klik untuk perbesar">
                                     @endif
                                     <div>
@@ -316,7 +319,10 @@
                             @if($row['is_sudah_pulang'])
                                 <div class="flex items-center gap-2">
                                     @if($row['foto_pulang_url'])
-                                    <img src="{{ $row['foto_pulang_url'] }}" onclick="openImageModal('{{ $row['foto_pulang_url'] }}', 'Foto Pulang: {{ $row['nama'] }}')"
+                                    <img src="{{ $row['foto_pulang_url'] }}"
+                                        data-url="{{ $row['foto_pulang_url'] }}"
+                                        data-title="Foto Pulang: {{ $row['nama'] }}"
+                                        onclick="openImageModal(this.dataset.url, this.dataset.title)"
                                         class="w-8 h-8 rounded-lg object-cover cursor-pointer hover:opacity-80 transition-all border border-indigo-200 shadow-sm" title="Klik untuk perbesar">
                                     @endif
                                     <div>

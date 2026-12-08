@@ -714,6 +714,15 @@
             belum: { title: 'Karyawan Belum Absen', sub: 'Daftar staf terjadwal dinas yang belum melakukan clock-in' }
         };
 
+        function escapeHtml(value) {
+            return String(value ?? '-')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         function renderRows(rows) {
             if (!mBody) return;
             if (!rows || !rows.length) {
@@ -735,24 +744,25 @@
 
             rows.forEach(r => {
                 let badgeStatus = '';
+                const menitTelat = Number.isFinite(Number(r.menit_telat)) ? Number(r.menit_telat) : 0;
                 if (r.status === 'Tepat Waktu') {
                     badgeStatus = '<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full font-bold text-[10px]">Tepat Waktu</span>';
-                } else if (r.status === 'Terlambat' || r.menit_telat > 0) {
-                    badgeStatus = `<span class="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-bold text-[10px]">Telat ${r.menit_telat || 0}m</span>`;
+                } else if (r.status === 'Terlambat' || menitTelat > 0) {
+                    badgeStatus = `<span class="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full font-bold text-[10px]">Telat ${escapeHtml(menitTelat)}m</span>`;
                 } else if (r.status === 'Belum Absen') {
                     badgeStatus = '<span class="bg-rose-50 text-rose-600 border border-rose-200 px-2 py-0.5 rounded-full font-bold text-[10px]">Belum Absen</span>';
                 } else {
-                    badgeStatus = `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold text-[10px]">${r.status || '-'}</span>`;
+                    badgeStatus = `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold text-[10px]">${escapeHtml(r.status || '-')}</span>`;
                 }
 
                 h += '<tr class="hover:bg-slate-50/70 transition-colors">'
                     + '<td class="py-2.5 pr-3">'
-                    + '<p class="font-bold text-slate-800">' + (r.nama || '-') + '</p>'
-                    + '<p class="text-[10px] text-slate-400">NIK: ' + (r.nik || '-') + '</p>'
+                    + '<p class="font-bold text-slate-800">' + escapeHtml(r.nama || '-') + '</p>'
+                    + '<p class="text-[10px] text-slate-400">NIK: ' + escapeHtml(r.nik || '-') + '</p>'
                     + '</td>'
-                    + '<td class="py-2.5 px-3 text-slate-600">' + (r.unit || '-') + '</td>'
-                    + '<td class="py-2.5 px-3 text-slate-600"><span class="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-semibold">' + (r.shift || '-') + '</span></td>'
-                    + '<td class="py-2.5 px-3 text-center font-mono font-bold text-slate-700">' + (r.jam_masuk || '-') + '</td>'
+                    + '<td class="py-2.5 px-3 text-slate-600">' + escapeHtml(r.unit || '-') + '</td>'
+                    + '<td class="py-2.5 px-3 text-slate-600"><span class="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-semibold">' + escapeHtml(r.shift || '-') + '</span></td>'
+                    + '<td class="py-2.5 px-3 text-center font-mono font-bold text-slate-700">' + escapeHtml(r.jam_masuk || '-') + '</td>'
                     + '<td class="py-2.5 pl-3 text-right">' + badgeStatus + '</td>'
                     + '</tr>';
             });

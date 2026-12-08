@@ -232,22 +232,15 @@
                             null ? $log->jarak . ' m' : '-' }}</td>
                         <td class="px-5 py-4">
                             @php
-                                $urlMasuk = null;
-                                if ($log->foto_masuk) {
-                                    $urlMasuk = str_starts_with($log->foto_masuk, 'http')
-                                        ? $log->foto_masuk
-                                        : asset(str_starts_with($log->foto_masuk, 'storage/') ? $log->foto_masuk : 'storage/' . ltrim($log->foto_masuk, '/'));
-                                }
-                                $urlPulang = null;
-                                if ($log->foto_pulang) {
-                                    $urlPulang = str_starts_with($log->foto_pulang, 'http')
-                                        ? $log->foto_pulang
-                                        : asset(str_starts_with($log->foto_pulang, 'storage/') ? $log->foto_pulang : 'storage/' . ltrim($log->foto_pulang, '/'));
-                                }
+                                $urlMasuk = \App\Services\PrivateMediaUrl::make($log->foto_masuk);
+                                $urlPulang = \App\Services\PrivateMediaUrl::make($log->foto_pulang);
                             @endphp
                             <div class="flex items-center gap-2">
                                 @if($urlMasuk)
-                                <div class="relative group cursor-pointer" onclick="openPhotoModal('{{ $urlMasuk }}', 'Foto Masuk - {{ addslashes($nama) }} ({{ $log->waktu_masuk ? \Carbon\Carbon::parse($log->waktu_masuk)->format('H:i') : '' }})')">
+                                <div class="relative group cursor-pointer"
+                                    data-url="{{ $urlMasuk }}"
+                                    data-title="Foto Masuk - {{ $nama }} ({{ $log->waktu_masuk ? \Carbon\Carbon::parse($log->waktu_masuk)->format('H:i') : '' }})"
+                                    onclick="openPhotoModal(this.dataset.url, this.dataset.title)">
                                     <img src="{{ $urlMasuk }}"
                                         alt="Masuk"
                                         loading="lazy" decoding="async"
@@ -257,7 +250,10 @@
                                 </div>
                                 @endif
                                 @if($urlPulang)
-                                <div class="relative group cursor-pointer" onclick="openPhotoModal('{{ $urlPulang }}', 'Foto Pulang - {{ addslashes($nama) }} ({{ $log->waktu_pulang ? \Carbon\Carbon::parse($log->waktu_pulang)->format('H:i') : '' }})')">
+                                <div class="relative group cursor-pointer"
+                                    data-url="{{ $urlPulang }}"
+                                    data-title="Foto Pulang - {{ $nama }} ({{ $log->waktu_pulang ? \Carbon\Carbon::parse($log->waktu_pulang)->format('H:i') : '' }})"
+                                    onclick="openPhotoModal(this.dataset.url, this.dataset.title)">
                                     <img src="{{ $urlPulang }}"
                                         alt="Pulang"
                                         loading="lazy" decoding="async"

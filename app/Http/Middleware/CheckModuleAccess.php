@@ -17,22 +17,24 @@ class CheckModuleAccess
      */
     public function handle(Request $request, Closure $next, string $moduleCode): Response
     {
-        // 1. Ambil data user yang sedang login melalui token Sanctum
         $user = $request->user();
 
-        // 2. Periksa apakah user memiliki relasi ke kode_modul yang diminta
-        // Kita menggunakan query 'exists()' agar pengecekan di database sangat cepat
-        $punyaAkses = $user->moduls()->where('kode_modul', $moduleCode)->exists();
+        $punyaAkses = $user && (
+            $user->isSuperadmin() ||
+            $user->moduls()->where('kode_modul', $moduleCode)->exists()
+        );
 
-        // 3. Jika tidak punya akses, kunci gerbang dan kembalikan JSON Error 403
         if (!$punyaAkses) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Akses ditolak. Akun Anda tidak memiliki otoritas untuk modul: ' . $moduleCode,
-            ], 403);
+            if ($request->expectsJson() || $request->is('api/*') || $request->is('app/api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Akses ditolak. Akun Anda tidak memiliki otoritas untuk modul: ' . $moduleCode,
+                ], 403);
+            }
+
+            abort(403, 'Akses ditolak. Akun Anda tidak memiliki otoritas untuk modul: ' . $moduleCode);
         }
 
-        // 4. Jika lolos verifikasi, izinkan request melanjutkan perjalanan ke Controller
         return $next($request);
     }
 }

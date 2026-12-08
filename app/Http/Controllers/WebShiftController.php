@@ -18,6 +18,7 @@ class WebShiftController extends Controller
     /** Daftar master shift + unit terkait */
     public function index(Request $request)
     {
+        $this->authorizeShiftManager($request);
         $userLogin = $request->user();
         $query = MasterShift::with('unitKerja')
             ->orderBy('unit_kerja_id')

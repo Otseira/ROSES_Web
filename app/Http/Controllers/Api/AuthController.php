@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\PrivateMediaUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -70,9 +71,7 @@ class AuthController extends Controller
                 'unit_kerja_id' => $user->unit_kerja_id,
                 'jenis_lembur' => $user->unitKerja ? ($user->unitKerja->jenis_lembur ?? 'dibayar') : 'dibayar',
                 'role' => $user->role,
-                'foto_profil' => $user->foto_profil                       // ✅
-                    ? rtrim((string) config('app.url'), '/') . '/storage/' . $user->foto_profil
-                    : null,
+                'foto_profil' => PrivateMediaUrl::make($user->foto_profil),
                 'manages_units' => $managesUnits, // <-- DATA BARU
             ]
         ], 200);
@@ -87,7 +86,6 @@ class AuthController extends Controller
     public function me(Request $request)
     {
         $user = $request->user()->load('unitKerja');
-        $base = rtrim((string) config('app.url'), '/');
 
         $managesUnits = [];
         if ($user->isManajemen()) {
@@ -112,9 +110,7 @@ class AuthController extends Controller
                 'unit_kerja_id'  => $user->unit_kerja_id,
                 'jenis_lembur'   => $user->unitKerja ? ($user->unitKerja->jenis_lembur ?? 'dibayar') : 'dibayar',
                 'role'           => $user->role,
-                'foto_profil'    => $user->foto_profil          // ✅ DITAMBAHKAN (URL lengkap)
-                    ? $base . '/storage/' . $user->foto_profil
-                    : null,
+                'foto_profil'    => PrivateMediaUrl::make($user->foto_profil),
                 'manages_units'  => $managesUnits,
             ],
         ], 200);

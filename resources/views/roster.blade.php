@@ -353,6 +353,15 @@ $shiftMap[(string) $s->id] = [
         const infoBox = document.getElementById('shift-info');
         const btnCustom = document.getElementById('btnCustomShift');
 
+        function escapeHtml(value) {
+            return String(value ?? '-')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         // Kumpulan semua class warna sel (untuk reset)
         const ALL_CELL_CLASSES = ['bg-purple-100', 'text-purple-700'];
         Object.values(SHIFT_MAP).forEach(function (m) {
@@ -374,7 +383,7 @@ $shiftMap[(string) $s->id] = [
                     infoBox.classList.add('hidden');
                 } else {
                     infoBox.classList.remove('hidden');
-                    infoBox.innerHTML = '🕐 Shift: <b>' + info.full + '</b> &nbsp;•&nbsp; Jam Dinas: <b>' + (info.jam || '-') + '</b>';
+                    infoBox.innerHTML = '🕐 Shift: <b>' + escapeHtml(info.full) + '</b> &nbsp;•&nbsp; Jam Dinas: <b>' + escapeHtml(info.jam || '-') + '</b>';
                 }
             }
         }
@@ -404,7 +413,7 @@ $shiftMap[(string) $s->id] = [
                 });
                 if (infoBox) {
                     infoBox.classList.remove('hidden');
-                    infoBox.innerHTML = '✍️ Mode cat: <b>SESI ' + activeSesi + '</b> — klik / geser sel untuk mengisi jadwal sesi ini.';
+                    infoBox.innerHTML = '✍️ Mode cat: <b>SESI ' + escapeHtml(activeSesi) + '</b> — klik / geser sel untuk mengisi jadwal sesi ini.';
                 }
             });
         });
@@ -665,8 +674,8 @@ $shiftMap[(string) $s->id] = [
 
             if (infoBox) {
                 infoBox.classList.remove('hidden');
-                infoBox.innerHTML = '🎨 <b>Shift Custom Aktif:</b> ' + customData.nama +
-                    ' &nbsp;•&nbsp; Jam: <b>' + customData.jam_masuk + '–' + customData.jam_pulang + '</b>' +
+                infoBox.innerHTML = '🎨 <b>Shift Custom Aktif:</b> ' + escapeHtml(customData.nama) +
+                    ' &nbsp;•&nbsp; Jam: <b>' + escapeHtml(customData.jam_masuk) + '–' + escapeHtml(customData.jam_pulang) + '</b>' +
                     ' &nbsp;— klik / geser sel untuk mengecat.';
             }
 

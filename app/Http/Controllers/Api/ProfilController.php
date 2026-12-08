@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\PrivateMediaUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 
 class ProfilController extends Controller
 {
@@ -15,13 +17,7 @@ class ProfilController extends Controller
         $user = $request->user();
 
         $request->validate([
-            'nama'           => 'nullable|string|max:255',
-            'nik'            => [
-                'nullable',
-                'string',
-                'max:20',
-                Rule::unique('users', 'nik')->ignore($user->id),
-            ],
+            'nama'           => ['nullable', 'string', 'max:255', 'regex:/^[^<>]+$/u'],
             'username'       => [
                 'required',
                 'string',
@@ -37,13 +33,12 @@ class ProfilController extends Controller
                 Rule::unique('users', 'email')->ignore($user->id),
             ],
             'nomor_whatsapp' => 'nullable|string|max:20',
+        ], [
+            'nama.regex' => 'Nama tidak boleh mengandung karakter HTML (< atau >).',
         ]);
 
-        if ($request->has('nik')) {
-            $user->nik = $request->nik;
-        }
         if ($request->filled('nama')) {
-            $user->name = $request->nama;
+            $user->name = trim((string) $request->nama);
         }
         $user->username = $request->username;
         if ($request->has('email')) {
@@ -67,7 +62,10 @@ class ProfilController extends Controller
     {
         $request->validate([
             'current_password' => 'required|string',
-            'new_password'     => 'required|string|min:6|confirmed',
+            'new_password'     => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+        ], [
+            'new_password.min'       => 'Kata sandi baru minimal 8 karakter.',
+            'new_password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
         ]);
 
         $user = $request->user();
@@ -78,6 +76,18 @@ class ProfilController extends Controller
 
         $user->password = Hash::make($request->new_password);
         $user->save();
+
+        // Cabut token Sanctum lain (aman juga saat dipanggil dari WebMobileController guard web)
+        $currentToken = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
+        if ($currentToken && isset($currentToken->id)) {
+            $user->tokens()->where('id', '!=', $currentToken->id)->delete();
+        } else {
+            $user->tokens()->delete();
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->regenerate();
+        }
 
         return response()->json([
             'success' => true,
@@ -93,34 +103,32 @@ class ProfilController extends Controller
 
         $user = $request->user();
 
-        if ($user->foto_profil && Storage::disk('public')->exists($user->foto_profil)) {
-            Storage::disk('public')->delete($user->foto_profil);
+        if ($user->foto_profil) {
+            if (Storage::disk('local')->exists($user->foto_profil)) {
+                Storage::disk('local')->delete($user->foto_profil);
+            }
+            if (Storage::disk('public')->exists($user->foto_profil)) {
+                Storage::disk('public')->delete($user->foto_profil);
+            }
         }
 
-        $path = $request->file('foto')->store('foto-profil', 'public');
+        $path = $request->file('foto')->store('foto-profil', 'local');
 
         $user->foto_profil = $path;
         $user->save();
-
-        $baseUrl = rtrim((string) config('app.url'), '/');
 
         return response()->json([
             'success' => true,
             'message' => 'Foto profil berhasil diperbarui.',
             'data' => [
                 'foto_profil' => $path,
-                'foto_url'    => $baseUrl . '/storage/' . $path,
+                'foto_url'    => PrivateMediaUrl::make($path),
             ],
         ], 200);
     }
 
     private function formatUser($user)
     {
-        $baseUrl = rtrim((string) config('app.url'), '/');
-        $fotoUrl = $user->foto_profil
-            ? $baseUrl . '/storage/' . $user->foto_profil
-            : null;
-
         return [
             'id'              => $user->id,
             'nik'             => $user->nik,
@@ -130,7 +138,7 @@ class ProfilController extends Controller
             'nomor_whatsapp'  => $user->nomor_whatsapp,
             'unit_kerja'      => $user->unitKerja?->nama_unit,
             'role'            => $user->role,
-            'foto_profil'     => $fotoUrl,
+            'foto_profil'     => PrivateMediaUrl::make($user->foto_profil),
         ];
     }
 }

@@ -18,6 +18,14 @@ class LaporanController extends Controller
      */
     public function rekapBulanan(Request $request)
     {
+        $user = $request->user();
+        if (!$user || !$user->canValidasi()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Fitur ini hanya tersedia untuk role manajemen.',
+            ], 403);
+        }
+
         // 1. Validasi Parameter Bulan dan Tahun
         $request->validate([
             'bulan' => 'required|integer|between:1,12',
@@ -27,7 +35,6 @@ class LaporanController extends Controller
 
         $bulan = $request->bulan;
         $tahun = $request->tahun;
-        $user = $request->user();
 
         // === LOGIKA HAK AKSES MULTI-UNIT (SCOPING) ===
         $allowedUnitIds = null;
