@@ -5,311 +5,337 @@
 @section('content')
 @php
 $palette = [
-'bg-sky-100 text-sky-700',
-'bg-amber-100 text-amber-700',
-'bg-violet-100 text-violet-700',
-'bg-emerald-100 text-emerald-700',
-'bg-rose-100 text-rose-700',
-'bg-indigo-100 text-indigo-700',
-'bg-teal-100 text-teal-700',
-'bg-orange-100 text-orange-700',
+    'bg-sky-100 text-sky-800',
+    'bg-amber-100 text-amber-800',
+    'bg-violet-100 text-violet-800',
+    'bg-emerald-100 text-emerald-800',
+    'bg-rose-100 text-rose-800',
+    'bg-indigo-100 text-indigo-800',
+    'bg-teal-100 text-teal-800',
+    'bg-orange-100 text-orange-800',
 ];
 $shiftStyle = [];
 foreach ($shifts as $i => $s) {
-$shiftStyle[$s->id] = $palette[$i % count($palette)];
+    $shiftStyle[$s->id] = $palette[$i % count($palette)];
 }
 $shiftMap = ['' => ['label' => 'Libur', 'cls' => 'bg-slate-100 text-slate-400']];
 foreach ($shifts as $s) {
-$shiftMap[(string) $s->id] = [
-'label' => \Illuminate\Support\Str::limit($s->nama_shift, 10),
-'full' => $s->nama_shift,
-'cls' => $shiftStyle[$s->id],
-'jam' => substr((string) $s->jam_masuk, 0, 5) . '–' . substr((string) $s->jam_pulang, 0, 5),
-];
+    $shiftMap[(string) $s->id] = [
+        'label' => \Illuminate\Support\Str::limit($s->nama_shift, 10),
+        'full' => $s->nama_shift,
+        'cls' => $shiftStyle[$s->id],
+        'jam' => substr((string) $s->jam_masuk, 0, 5) . '–' . substr((string) $s->jam_pulang, 0, 5),
+    ];
 }
+$totalPegawaiRoster = $stafGrouped->flatten(1)->count();
 @endphp
 
-<div class="bg-white rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-100/60 p-6 md:p-8">
+<div class="space-y-5 mb-10">
 
-    {{-- ===== HEADER PERIODE ===== --}}
-    <div
-        class="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-5 bg-slate-50/50 p-4 md:p-6 rounded-[1.5rem] border border-slate-100">
-        <div>
-            <h3 class="text-xl font-extrabold text-slate-800 tracking-tight">Periode: {{
-                \Carbon\Carbon::createFromDate($tahun, $bulan)->translatedFormat('F Y') }}</h3>
-            <p class="text-sm text-slate-500 mt-1 font-medium">Mode cepat aktif: pilih shift di palet, lalu klik /
-                tahan-geser pada matriks untuk mengecat jadwal.</p>
-        </div>
+    {{-- ===== HEADER PERIODE (COMMAND BAR) ===== --}}
+    <div class="relative bg-gradient-to-br from-[#0b1220] via-slate-900 to-slate-800 rounded-2xl p-5 sm:p-6 shadow-lg shadow-slate-900/10 overflow-hidden text-white border border-slate-700/40">
+        <div class="absolute -top-24 -right-24 w-72 h-72 bg-sky-500/15 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-24 -left-16 w-64 h-64 bg-purple-500/15 rounded-full blur-3xl pointer-events-none"></div>
 
-        <form method="GET" action="/roster" class="flex flex-wrap gap-3">
-            <select name="bulan"
-                class="bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 focus:ring-2 focus:ring-accent/20 focus:border-accent px-5 py-3 shadow-sm appearance-none outline-none cursor-pointer">
-                @for($i = 1; $i <= 12; $i++) <option value="{{ $i }}" {{ $bulan==$i ? 'selected' : '' }}>{{
-                    \Carbon\Carbon::create()->month($i)->translatedFormat('F') }}</option>
+        <div class="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+            <div>
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-400/25">
+                        <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i>
+                        Matriks Jadwal
+                    </span>
+                    <span class="text-[11px] font-bold bg-white/10 text-slate-200 px-2.5 py-0.5 rounded-full border border-white/10 tabular-nums">
+                        {{ $totalPegawaiRoster }} Pegawai • {{ $shifts->count() }} Shift
+                    </span>
+                </div>
+                <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+                    Periode: {{ \Carbon\Carbon::createFromDate($tahun, $bulan)->translatedFormat('F Y') }}
+                </h2>
+                <p class="text-xs sm:text-sm text-slate-300 mt-1">
+                    Mode cat cepat: pilih shift di palet lalu klik / tahan-geser pada sel matriks untuk mengisi jadwal.
+                </p>
+            </div>
+
+            <form method="GET" action="/roster" class="flex flex-wrap items-center gap-2.5 shrink-0">
+                <select name="bulan"
+                    class="bg-slate-900/80 border border-white/20 rounded-xl text-xs sm:text-sm font-bold text-white focus:ring-2 focus:ring-sky-500/40 px-4 py-2.5 outline-none cursor-pointer">
+                    @for($i = 1; $i <= 12; $i++)
+                    <option value="{{ $i }}" {{ $bulan==$i ? 'selected' : '' }}>{{ \Carbon\Carbon::create()->month($i)->translatedFormat('F') }}</option>
                     @endfor
-            </select>
-            <select name="tahun"
-                class="bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 focus:ring-2 focus:ring-accent/20 focus:border-accent px-5 py-3 shadow-sm appearance-none outline-none cursor-pointer">
-                @for($i = date('Y') - 1; $i <= date('Y') + 1; $i++) <option value="{{ $i }}" {{ $tahun==$i ? 'selected'
-                    : '' }}>{{ $i }}</option>
+                </select>
+                <select name="tahun"
+                    class="bg-slate-900/80 border border-white/20 rounded-xl text-xs sm:text-sm font-bold text-white focus:ring-2 focus:ring-sky-500/40 px-4 py-2.5 outline-none cursor-pointer tabular-nums">
+                    @for($i = date('Y') - 1; $i <= date('Y') + 1; $i++)
+                    <option value="{{ $i }}" {{ $tahun==$i ? 'selected' : '' }}>{{ $i }}</option>
                     @endfor
-            </select>
-            <button type="submit"
-                class="bg-slate-800 hover:bg-slate-900 text-white px-6 py-3 rounded-xl text-sm font-bold shadow-md transition-all active:scale-95 flex items-center gap-2">
-                <i data-lucide="filter" class="w-4 h-4"></i> Terapkan
-            </button>
-        </form>
-    </div>
-
-    {{-- ===== TOOLBAR PALET SHIFT & ALAT BANTU ===== --}}
-    <div class="mb-4 p-4 rounded-2xl border border-slate-200 bg-slate-50 flex flex-wrap items-center gap-3">
-        <span class="text-xs font-extrabold uppercase tracking-widest text-slate-500 mr-1">Palet Shift:</span>
-
-        {{-- Chip Libur --}}
-        <button type="button" data-shift=""
-            class="shift-chip px-4 py-2 rounded-xl text-xs font-extrabold border border-slate-200 bg-slate-100 text-slate-400 transition-all active:scale-95">
-            Libur / Kosong
-        </button>
-
-        {{-- Chip setiap shift: NAMA + JAM DINAS --}}
-        @foreach($shifts as $s)
-        <button type="button" data-shift="{{ $s->id }}"
-            class="shift-chip px-4 py-2 rounded-xl text-xs font-extrabold border border-slate-200 {{ $shiftStyle[$s->id] }} transition-all active:scale-95 text-center">
-            {{ $s->nama_shift }}
-            <span class="block text-[9px] font-bold opacity-70 mt-0.5">
-                {{ substr((string) $s->jam_masuk, 0, 5) }}–{{ substr((string) $s->jam_pulang, 0, 5) }}
-            </span>
-        </button>
-        @endforeach
-
-        <div class="flex items-center gap-1">
-            <span class="text-xs font-extrabold uppercase tracking-widest text-slate-500 mr-1">Sesi:</span>
-            <button type="button" data-sesi="1"
-                class="sesi-btn px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-slate-800 text-white">1</button>
-            <button type="button" data-sesi="2"
-                class="sesi-btn px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">2</button>
-        </div>
-
-        <div class="lg:ml-auto flex flex-wrap gap-2">
-            <button type="button" id="btnCustomShift"
-                class="px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-purple-600 to-pink-600 text-white hover:from-purple-700 hover:to-pink-700 transition-all active:scale-95 flex items-center gap-1">
-                <i data-lucide="edit" class="w-3.5 h-3.5"></i> Shift Custom
-            </button>
-            <button type="button" id="btnCopyPrev"
-                class="px-4 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 transition-all active:scale-95 flex items-center gap-1">
-                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin Bulan Lalu
-            </button>
-            <button type="button" id="btnClear"
-                class="px-4 py-2 rounded-xl text-xs font-extrabold bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 transition-all active:scale-95 flex items-center gap-1">
-                <i data-lucide="eraser" class="w-3.5 h-3.5"></i> Bersihkan Semua
-            </button>
+                </select>
+                <button type="submit"
+                    class="bg-sky-500 hover:bg-sky-600 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-sky-500/20 transition-all active:scale-95 flex items-center gap-2">
+                    <i data-lucide="filter" class="w-4 h-4"></i> Terapkan
+                </button>
+            </form>
         </div>
     </div>
 
-    <p class="text-[11px] text-slate-400 font-medium mb-3">
-        💡 <b>Klik / tahan & geser</b> pada sel = cat jadwal • <b>Klik nama pegawai</b> = isi penuh 1 baris • <b>Klik
-            nomor tanggal</b> = isi penuh 1 kolom • <b>Shift Custom</b> = jam manual di luar palet
-    </p>
-    <div id="shift-info"
-        class="hidden mb-3 px-4 py-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-800">
-    </div>
+    {{-- ===== WORKBENCH PANEL: PALET SHIFT + NAVIGASI + MATRIKS ===== --}}
+    <div class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)] border border-slate-200/80 p-5 sm:p-6">
 
-    {{-- ===== TOOLBAR NAVIGASI SIMPLE ===== --}}
-    <div class="mb-4 flex flex-col gap-3">
-        {{-- Tab per Unit --}}
-        <div class="flex flex-wrap items-center gap-2" id="unitTabs">
-            <span class="text-xs font-extrabold uppercase tracking-widest text-slate-500 mr-1">Unit:</span>
-            <button type="button" data-unit="all"
-                class="unit-tab px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-slate-800 text-white">
-                Semua Unit
+        {{-- TOOLBAR PALET SHIFT & ALAT BANTU --}}
+        <div class="mb-4 p-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 flex flex-wrap items-center gap-2.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Palet Shift:</span>
+
+            {{-- Chip Libur --}}
+            <button type="button" data-shift=""
+                class="shift-chip px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-100 text-slate-500 transition-all active:scale-95">
+                Libur / Kosong
             </button>
-            @foreach($stafGrouped as $namaUnit => $groupStaf)
-            <button type="button" data-unit="{{ $namaUnit }}"
-                class="unit-tab px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">
-                {{ $namaUnit }} <span class="opacity-60">({{ $groupStaf->count() }})</span>
+
+            {{-- Chip setiap shift --}}
+            @foreach($shifts as $s)
+            <button type="button" data-shift="{{ $s->id }}"
+                class="shift-chip px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200/80 {{ $shiftStyle[$s->id] }} transition-all active:scale-95 text-center">
+                {{ $s->nama_shift }}
+                <span class="block text-[10px] font-mono font-semibold opacity-75 mt-0.5 tabular-nums">
+                    {{ substr((string) $s->jam_masuk, 0, 5) }}–{{ substr((string) $s->jam_pulang, 0, 5) }}
+                </span>
             </button>
             @endforeach
-        </div>
 
-        <div class="flex flex-wrap items-center gap-3">
-            <input type="text" id="cariPegawai" placeholder="🔍 Cari nama pegawai..."
-                class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-accent/30 w-64">
+            <div class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200/80">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Sesi:</span>
+                <button type="button" data-sesi="1"
+                    class="sesi-btn px-3 py-1 rounded-lg text-xs font-bold border border-slate-200 bg-slate-900 text-white">1</button>
+                <button type="button" data-sesi="2"
+                    class="sesi-btn px-3 py-1 rounded-lg text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">2</button>
+            </div>
 
-            <div class="flex flex-wrap items-center gap-1" id="weekNav">
-                <span class="text-xs font-extrabold uppercase tracking-widest text-slate-500 mr-1">Tanggal:</span>
+            <div class="lg:ml-auto flex flex-wrap gap-2">
+                <button type="button" id="btnCustomShift"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-700 hover:to-fuchsia-700 shadow-xs transition-all active:scale-95 flex items-center gap-1.5">
+                    <i data-lucide="edit" class="w-3.5 h-3.5"></i> Shift Custom
+                </button>
+                <button type="button" id="btnCopyPrev"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-xs transition-all active:scale-95 flex items-center gap-1.5">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin Bulan Lalu
+                </button>
+                <button type="button" id="btnClear"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 transition-all active:scale-95 flex items-center gap-1.5">
+                    <i data-lucide="eraser" class="w-3.5 h-3.5"></i> Bersihkan Semua
+                </button>
             </div>
         </div>
-    </div>
 
-    {{-- ===== MATRIKS ROSTER ===== --}}
-    <form action="{{ url('/roster/bulk-store') }}" method="POST" id="rosterForm">
-        @csrf
-        <div class="overflow-auto max-h-[72vh] border border-slate-100 rounded-2xl">
-            <table class="min-w-full border-separate border-spacing-0">
-                <thead>
-                    <tr>
-                        <th
-                            class="sticky top-0 left-0 z-40 bg-slate-900 text-white px-6 py-4 text-left text-xs font-bold uppercase tracking-widest w-64 shadow-[4px_4px_15px_-3px_rgba(0,0,0,0.3)]">
-                            Nama Pegawai
-                        </th>
-                        @for($i = 1; $i <= $jumlahHari; $i++) @php $dateStr=$tahun . '-' . str_pad($bulan, 2, '0' ,
-                            STR_PAD_LEFT) . '-' . str_pad($i, 2, '0' , STR_PAD_LEFT);
-                            $carbonTgl=\Carbon\Carbon::createFromDate($tahun, $bulan, $i); $libur=$liburMap[$dateStr] ??
-                            null; $isWeekend=$carbonTgl->isWeekend();
+        <p class="text-[11px] text-slate-500 font-medium mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="inline-flex items-center gap-1 font-bold text-sky-600"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Tips:</span>
+            <span><b>Klik / tahan &amp; geser</b> sel = cat jadwal</span>
+            <span>•</span>
+            <span><b>Klik nama pegawai</b> = isi penuh 1 baris</span>
+            <span>•</span>
+            <span><b>Klik nomor tanggal</b> = isi penuh 1 kolom</span>
+            <span>•</span>
+            <span><b>Shift Custom</b> = jam manual</span>
+        </p>
 
-                            if ($libur && $libur['jenis'] === 'nasional') {
-                            $headBg = 'bg-rose-600'; $labelTxt = 'LIBUR'; $labelCls = 'text-rose-100';
-                            $tooltip = '🔴 LIBUR NASIONAL: ' . $libur['nama'];
-                            } elseif ($libur && $libur['jenis'] === 'cuti_bersama') {
-                            $headBg = 'bg-purple-600'; $labelTxt = 'CUTI'; $labelCls = 'text-purple-100';
-                            $tooltip = '🟣 CUTI BERSAMA: ' . $libur['nama'];
-                            } elseif ($isWeekend) {
-                            $headBg = 'bg-amber-500'; $labelTxt = $carbonTgl->isoWeekday() === 6 ? 'SAB' : 'MIN';
-                            $labelCls = 'text-amber-100';
-                            $tooltip = '🟠 Akhir pekan';
-                            } else {
-                            $headBg = 'bg-slate-800'; $labelTxt = null; $labelCls = '';
-                            $tooltip = 'Hari kerja';
-                            }
-                            @endphp
-                            <th data-date="{{ $dateStr }}" data-day="{{ $i }}"
-                                class="col-head sticky top-0 z-30 {{ $headBg }} hover:brightness-125 text-white px-2 py-3 text-center text-xs font-bold uppercase tracking-widest min-w-[86px] border-l border-slate-700/50 cursor-pointer transition-all"
-                                title="{{ $tooltip }} — klik untuk isi penuh kolom {{ $i }}">
-                                {{ $i }}
-                                @if($labelTxt)
-                                <span class="block text-[8px] font-black {{ $labelCls }} mt-0.5 leading-tight">{{
-                                    $labelTxt }}</span>
-                                @endif
+        <div id="shift-info"
+            class="hidden mb-4 px-4 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-800">
+        </div>
+
+        {{-- TOOLBAR NAVIGASI UNIT, PENCARIAN & MINGGU --}}
+        <div class="mb-4 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center gap-1.5" id="unitTabs">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Unit:</span>
+                <button type="button" data-unit="all"
+                    class="unit-tab px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 bg-slate-900 text-white transition-colors">
+                    Semua Unit
+                </button>
+                @foreach($stafGrouped as $namaUnit => $groupStaf)
+                <button type="button" data-unit="{{ $namaUnit }}"
+                    class="unit-tab px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition-colors">
+                    {{ $namaUnit }} <span class="opacity-65 tabular-nums">({{ $groupStaf->count() }})</span>
+                </button>
+                @endforeach
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="relative w-full sm:w-64">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="text" id="cariPegawai" placeholder="Cari nama pegawai..."
+                        class="w-full pl-9 pr-4 py-2 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-all">
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5" id="weekNav">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Tanggal:</span>
+                </div>
+            </div>
+        </div>
+
+        {{-- ===== MATRIKS ROSTER ===== --}}
+        <form action="{{ url('/roster/bulk-store') }}" method="POST" id="rosterForm">
+            @csrf
+            <div class="overflow-auto max-h-[70vh] border border-slate-200/80 rounded-2xl shadow-xs">
+                <table class="min-w-full border-separate border-spacing-0">
+                    <thead>
+                        <tr>
+                            <th
+                                class="sticky top-0 left-0 z-40 bg-slate-950 text-white px-5 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider w-64 shadow-[4px_4px_15px_-3px_rgba(0,0,0,0.3)] border-b border-slate-800">
+                                Nama Pegawai
                             </th>
-                            @endfor
-                    </tr>
-                </thead>
-                <tbody class="bg-white">
-                    @forelse($stafGrouped as $namaUnit => $groupStaf)
-                    {{-- Baris Header Kelompok Unit --}}
-                    <tr class="unit-head" data-unit="{{ $namaUnit }}">
-                        <td colspan="{{ $jumlahHari + 1 }}"
-                            class="bg-slate-800 text-white px-6 py-2.5 text-xs font-extrabold uppercase tracking-widest border-y border-slate-700">
-                            {{ $namaUnit }}
-                            <span class="ml-2 bg-white/10 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                                {{ $groupStaf->count() }} pegawai
-                            </span>
-                        </td>
-                    </tr>
+                            @for($i = 1; $i <= $jumlahHari; $i++)
+                                @php
+                                $dateStr = $tahun . '-' . str_pad($bulan, 2, '0', STR_PAD_LEFT) . '-' . str_pad($i, 2, '0', STR_PAD_LEFT);
+                                $carbonTgl = \Carbon\Carbon::createFromDate($tahun, $bulan, $i);
+                                $libur = $liburMap[$dateStr] ?? null;
+                                $isWeekend = $carbonTgl->isWeekend();
 
-                    {{-- Baris Staf --}}
-                    @foreach($groupStaf as $pegawai)
-                    <tr class="staff-row" data-unit="{{ $namaUnit }}" data-name="{{ mb_strtolower($pegawai->name) }}">
-                        <td data-user="{{ $pegawai->id }}"
-                            class="row-head sticky left-0 z-20 bg-white hover:bg-slate-100 px-6 py-2 whitespace-nowrap text-sm font-extrabold text-slate-800 border-b border-r border-slate-100 shadow-[4px_0_15px_-3px_rgba(0,0,0,0.05)] cursor-pointer transition-colors"
-                            title="Klik untuk isi penuh baris {{ $pegawai->name }}">
-                            {{ $pegawai->name }}
-                            <span class="block text-[10px] font-bold text-slate-400">{{ $namaUnit }}</span>
-                        </td>
-                        @for($i = 1; $i <= $jumlahHari; $i++) @php $tanggalSekarang=$tahun . '-' . str_pad($bulan,
-                            2, '0' , STR_PAD_LEFT) . '-' . str_pad($i, 2, '0' , STR_PAD_LEFT); $cocokTgl=fn ($r)=>
-                            \Carbon\Carbon::parse($r->tanggal_dinas)->format('Y-m-d') === $tanggalSekarang;
-                            $r1 = $pegawai->rosters->first(fn ($r) => $cocokTgl($r) && (int) $r->sesi === 1);
-                            $r2 = $pegawai->rosters->first(fn ($r) => $cocokTgl($r) && (int) $r->sesi === 2);
-
-                            $fmtSesi = fn ($r) => $r
-                            ? substr((string) ($r->custom_jam_masuk ?? $r->shift?->jam_masuk), 0, 5) . '–' .
-                            substr((string) ($r->custom_jam_pulang ?? $r->shift?->jam_pulang), 0, 5)
-                            : null;
-                            $t1 = $fmtSesi($r1);
-                            $t2 = $fmtSesi($r2);
-
-                            $cls1 = $r1
-                            ? ($r1->custom_jam_masuk ? 'bg-purple-100 text-purple-700' : ($shiftStyle[$r1->shift_id] ??
-                            'bg-slate-100 text-slate-600'))
-                            : ($r2
-                            ? ($r2->custom_jam_masuk ? 'bg-purple-100 text-purple-700' : ($shiftStyle[$r2->shift_id] ??
-                            'bg-slate-100 text-slate-600'))
-                            : 'bg-slate-100 text-slate-400');
-                            @endphp
-                            <td class="p-0 border-b border-l border-slate-100" data-day="{{ $i }}">
-                                <div class="roster-cell h-11 flex flex-col items-center justify-center text-[9px] font-extrabold cursor-pointer select-none {{ $cls1 }}"
-                                    data-user="{{ $pegawai->id }}" data-date="{{ $tanggalSekarang }}"
-                                    data-shift="{{ $r1?->shift_id ?? '' }}"
-                                    data-custom="{{ $r1 && $r1->custom_jam_masuk ? 1 : 0 }}"
-                                    data-c1-masuk="{{ $r1?->custom_jam_masuk }}"
-                                    data-c1-pulang="{{ $r1?->custom_jam_pulang }}"
-                                    data-c1-nama="{{ $r1?->custom_nama_shift }}"
-                                    data-shift2="{{ $r2?->shift_id ?? '' }}"
-                                    data-custom2="{{ $r2 && $r2->custom_jam_masuk ? 1 : 0 }}"
-                                    data-c2-masuk="{{ $r2?->custom_jam_masuk }}"
-                                    data-c2-pulang="{{ $r2?->custom_jam_pulang }}"
-                                    data-c2-nama="{{ $r2?->custom_nama_shift }}">
-                                    <span class="line1 leading-tight">{{ $t1 ?? '—' }}</span>
-                                    @if($t2)
-                                    <span class="line2 leading-tight text-[8px] opacity-80">②{{ $t2 }}</span>
+                                if ($libur && $libur['jenis'] === 'nasional') {
+                                    $headBg = 'bg-rose-600'; $labelTxt = 'LIBUR'; $labelCls = 'text-rose-100';
+                                    $tooltip = 'LIBUR NASIONAL: ' . $libur['nama'];
+                                } elseif ($libur && $libur['jenis'] === 'cuti_bersama') {
+                                    $headBg = 'bg-purple-600'; $labelTxt = 'CUTI'; $labelCls = 'text-purple-100';
+                                    $tooltip = 'CUTI BERSAMA: ' . $libur['nama'];
+                                } elseif ($isWeekend) {
+                                    $headBg = 'bg-amber-500'; $labelTxt = $carbonTgl->isoWeekday() === 6 ? 'SAB' : 'MIN';
+                                    $labelCls = 'text-amber-50';
+                                    $tooltip = 'Akhir pekan';
+                                } else {
+                                    $headBg = 'bg-slate-800'; $labelTxt = null; $labelCls = '';
+                                    $tooltip = 'Hari kerja';
+                                }
+                                @endphp
+                                <th data-date="{{ $dateStr }}" data-day="{{ $i }}"
+                                    class="col-head sticky top-0 z-30 {{ $headBg }} hover:brightness-110 text-white px-2 py-2.5 text-center text-xs font-bold uppercase tracking-wider min-w-[84px] border-l border-slate-700/50 cursor-pointer transition-all tabular-nums"
+                                    title="{{ $tooltip }} — klik untuk isi penuh kolom {{ $i }}">
+                                    {{ $i }}
+                                    @if($labelTxt)
+                                    <span class="block text-[9px] font-extrabold {{ $labelCls }} mt-0.5 leading-tight">{{ $labelTxt }}</span>
                                     @endif
-                                </div>
-                            </td>
+                                </th>
                             @endfor
-                    </tr>
-                    @endforeach
-                    @empty
-                    <tr>
-                        <td colspan="{{ $jumlahHari + 1 }}"
-                            class="px-6 py-10 text-center text-sm font-bold text-slate-400">
-                            Tidak ada unit yang Anda kelola.<br>
-                            <span class="text-xs font-medium">Silakan centang "Unit yang Dikelola" pada menu Hak Akses
-                                terlebih dahulu.</span>
-                        </td>
-                    </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white">
+                        @forelse($stafGrouped as $namaUnit => $groupStaf)
+                        {{-- Baris Header Kelompok Unit --}}
+                        <tr class="unit-head" data-unit="{{ $namaUnit }}">
+                            <td colspan="{{ $jumlahHari + 1 }}"
+                                class="bg-slate-900 text-white px-5 py-2.5 text-xs font-bold uppercase tracking-wider border-y border-slate-800">
+                                {{ $namaUnit }}
+                                <span class="ml-2 bg-white/10 px-2.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums">
+                                    {{ $groupStaf->count() }} pegawai
+                                </span>
+                            </td>
+                        </tr>
 
-        <div class="flex flex-wrap items-center gap-4 mb-3 text-[10px] font-bold text-slate-500">
-            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-slate-800"></span> Hari
-                Kerja</span>
-            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-amber-500"></span> Sabtu /
-                Minggu</span>
-            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-rose-600"></span> Libur
-                Nasional</span>
-            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-purple-600"></span> Cuti
-                Bersama</span>
-            <span class="flex items-center gap-1.5"><span
-                    class="w-3.5 h-3.5 rounded bg-purple-100 border border-purple-300"></span> Shift Custom</span>
-        </div>
+                        {{-- Baris Staf --}}
+                        @foreach($groupStaf as $pegawai)
+                        <tr class="staff-row" data-unit="{{ $namaUnit }}" data-name="{{ mb_strtolower($pegawai->name) }}">
+                            <td data-user="{{ $pegawai->id }}"
+                                class="row-head sticky left-0 z-20 bg-white hover:bg-sky-50/70 px-5 py-2 whitespace-nowrap text-sm font-bold text-slate-800 border-b border-r border-slate-200/80 shadow-[4px_0_12px_-4px_rgba(15,23,42,0.08)] cursor-pointer transition-colors"
+                                title="Klik untuk isi penuh baris {{ $pegawai->name }}">
+                                {{ $pegawai->name }}
+                                <span class="block text-[10px] font-semibold text-slate-400">{{ $namaUnit }}</span>
+                            </td>
+                            @for($i = 1; $i <= $jumlahHari; $i++)
+                                @php
+                                $tanggalSekarang = $tahun . '-' . str_pad($bulan, 2, '0', STR_PAD_LEFT) . '-' . str_pad($i, 2, '0', STR_PAD_LEFT);
+                                $cocokTgl = fn ($r) => \Carbon\Carbon::parse($r->tanggal_dinas)->format('Y-m-d') === $tanggalSekarang;
+                                $r1 = $pegawai->rosters->first(fn ($r) => $cocokTgl($r) && (int) $r->sesi === 1);
+                                $r2 = $pegawai->rosters->first(fn ($r) => $cocokTgl($r) && (int) $r->sesi === 2);
 
-        <div class="mt-8 flex justify-end">
-            <button type="submit"
-                class="bg-accent hover:bg-sky-500 text-white px-8 py-3.5 rounded-xl text-sm font-extrabold shadow-lg shadow-accent/30 transition-all active:scale-95 flex items-center gap-2">
-                <i data-lucide="cloud-upload" class="w-5 h-5"></i> Simpan & Publikasikan
-            </button>
-        </div>
-    </form>
+                                $fmtSesi = fn ($r) => $r
+                                    ? substr((string) ($r->custom_jam_masuk ?? $r->shift?->jam_masuk), 0, 5) . '–' . substr((string) ($r->custom_jam_pulang ?? $r->shift?->jam_pulang), 0, 5)
+                                    : null;
+                                $t1 = $fmtSesi($r1);
+                                $t2 = $fmtSesi($r2);
+
+                                $cls1 = $r1
+                                    ? ($r1->custom_jam_masuk ? 'bg-purple-100 text-purple-800' : ($shiftStyle[$r1->shift_id] ?? 'bg-slate-100 text-slate-600'))
+                                    : ($r2
+                                        ? ($r2->custom_jam_masuk ? 'bg-purple-100 text-purple-800' : ($shiftStyle[$r2->shift_id] ?? 'bg-slate-100 text-slate-600'))
+                                        : 'bg-slate-100 text-slate-400');
+                                @endphp
+                                <td class="p-0 border-b border-l border-slate-100" data-day="{{ $i }}">
+                                    <div class="roster-cell h-11 flex flex-col items-center justify-center text-[10px] font-mono font-bold tabular-nums cursor-pointer select-none {{ $cls1 }}"
+                                        data-user="{{ $pegawai->id }}" data-date="{{ $tanggalSekarang }}"
+                                        data-shift="{{ $r1?->shift_id ?? '' }}"
+                                        data-custom="{{ $r1 && $r1->custom_jam_masuk ? 1 : 0 }}"
+                                        data-c1-masuk="{{ $r1?->custom_jam_masuk }}"
+                                        data-c1-pulang="{{ $r1?->custom_jam_pulang }}"
+                                        data-c1-nama="{{ $r1?->custom_nama_shift }}"
+                                        data-shift2="{{ $r2?->shift_id ?? '' }}"
+                                        data-custom2="{{ $r2 && $r2->custom_jam_masuk ? 1 : 0 }}"
+                                        data-c2-masuk="{{ $r2?->custom_jam_masuk }}"
+                                        data-c2-pulang="{{ $r2?->custom_jam_pulang }}"
+                                        data-c2-nama="{{ $r2?->custom_nama_shift }}">
+                                        <span class="line1 leading-tight">{{ $t1 ?? '—' }}</span>
+                                        @if($t2)
+                                        <span class="line2 leading-tight text-[8px] opacity-80">②{{ $t2 }}</span>
+                                        @endif
+                                    </div>
+                                </td>
+                            @endfor
+                        </tr>
+                        @endforeach
+                        @empty
+                        <tr>
+                            <td colspan="{{ $jumlahHari + 1 }}"
+                                class="px-6 py-12 text-center text-sm font-bold text-slate-400">
+                                Tidak ada unit yang Anda kelola.<br>
+                                <span class="text-xs font-medium">Silakan centang "Unit yang Dikelola" pada menu Hak Akses / Data Pegawai terlebih dahulu.</span>
+                            </td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-slate-100">
+                <div class="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-slate-500">
+                    <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-slate-800"></span> Hari Kerja</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-amber-500"></span> Sabtu / Minggu</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-rose-600"></span> Libur Nasional</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-purple-600"></span> Cuti Bersama</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-purple-100 border border-purple-300"></span> Shift Custom</span>
+                </div>
+
+                <button type="submit"
+                    class="bg-sky-600 hover:bg-sky-700 text-white px-7 py-3 rounded-xl text-sm font-bold shadow-lg shadow-sky-600/20 transition-all active:scale-95 flex items-center justify-center gap-2 shrink-0">
+                    <i data-lucide="cloud-upload" class="w-4 h-4"></i> Simpan &amp; Publikasikan
+                </button>
+            </div>
+        </form>
+    </div>
 </div>
 
 {{-- ===== MODAL SHIFT CUSTOM ===== --}}
-<div id="customShiftModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50">
-    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
-        <h3 class="text-lg font-extrabold text-slate-800 mb-2">🎨 Shift Custom</h3>
-        <p class="text-xs text-slate-500 mb-4">Untuk jadwal khusus di luar palet shift standar (mis. perawat OK, jadwal
-            berubah mendadak). Berlaku global untuk semua unit.</p>
+<div id="customShiftModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200/80 w-full max-w-md p-6">
+        <div class="flex items-center gap-3 pb-3 border-b border-slate-100 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center shrink-0">
+                <i data-lucide="palette" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h3 class="text-base font-extrabold text-slate-900">Shift Custom</h3>
+                <p class="text-xs text-slate-500">Untuk jadwal khusus di luar palet shift standar.</p>
+            </div>
+        </div>
 
         <div class="space-y-4">
             <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Nama Shift (opsional)</label>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">Nama Shift (opsional)</label>
                 <input type="text" id="customNamaShift" placeholder="Contoh: Jaga Siang Khusus"
-                    class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-accent/30">
+                    class="w-full px-3.5 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Jam Masuk <span
-                            class="text-rose-500">*</span></label>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Jam Masuk <span class="text-rose-500">*</span></label>
                     <input type="time" id="customJamMasuk"
-                        class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-accent/30">
+                        class="w-full px-3.5 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Jam Pulang <span
-                            class="text-rose-500">*</span></label>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Jam Pulang <span class="text-rose-500">*</span></label>
                     <input type="time" id="customJamPulang"
-                        class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-accent/30">
+                        class="w-full px-3.5 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
                 </div>
             </div>
         </div>
@@ -320,8 +346,8 @@ $shiftMap[(string) $s->id] = [
                 Batal
             </button>
             <button type="button" id="btnSaveCustom"
-                class="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-purple-600 to-pink-600 text-white hover:from-purple-700 hover:to-pink-700 transition-all">
-                Aktifkan & Cat
+                class="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white hover:from-purple-700 hover:to-fuchsia-700 transition-all">
+                Aktifkan &amp; Cat
             </button>
         </div>
     </div>
@@ -335,7 +361,6 @@ $shiftMap[(string) $s->id] = [
 <script>
     document.addEventListener('DOMContentLoaded', function () {
 
-        // ---------- Baca data dari atribut HTML ----------
         const dataEl = document.getElementById('roster-data');
         const SHIFT_MAP = JSON.parse(dataEl.dataset.shiftMap);
         const BULAN = parseInt(dataEl.dataset.bulan, 10);
@@ -362,18 +387,16 @@ $shiftMap[(string) $s->id] = [
                 .replace(/'/g, '&#39;');
         }
 
-        // Kumpulan semua class warna sel (untuk reset)
-        const ALL_CELL_CLASSES = ['bg-purple-100', 'text-purple-700'];
+        const ALL_CELL_CLASSES = ['bg-purple-100', 'text-purple-800'];
         Object.values(SHIFT_MAP).forEach(function (m) {
             m.cls.split(' ').forEach(function (c) { ALL_CELL_CLASSES.push(c); });
         });
 
-        // ---------- Fungsi ganti shift aktif ----------
         function setActiveShift(value) {
             activeShift = value;
             chips.forEach(function (c) {
-                c.classList.remove('ring-4', 'ring-slate-400/60', 'scale-105');
-                if (c.dataset.shift === value) c.classList.add('ring-4', 'ring-slate-400/60', 'scale-105');
+                c.classList.remove('ring-2', 'ring-sky-500', 'ring-offset-1', 'scale-[1.03]');
+                if (c.dataset.shift === value) c.classList.add('ring-2', 'ring-sky-500', 'ring-offset-1', 'scale-[1.03]');
             });
 
             if (infoBox) {
@@ -383,16 +406,15 @@ $shiftMap[(string) $s->id] = [
                     infoBox.classList.add('hidden');
                 } else {
                     infoBox.classList.remove('hidden');
-                    infoBox.innerHTML = '🕐 Shift: <b>' + escapeHtml(info.full) + '</b> &nbsp;•&nbsp; Jam Dinas: <b>' + escapeHtml(info.jam || '-') + '</b>';
+                    infoBox.innerHTML = 'Shift Aktif: <b>' + escapeHtml(info.full) + '</b> &nbsp;•&nbsp; Jam Dinas: <b>' + escapeHtml(info.jam || '-') + '</b>';
                 }
             }
         }
 
-        // ---------- Reset mode custom ----------
         function resetCustom() {
             customActive = false;
             customData = null;
-            btnCustom.classList.remove('ring-4', 'ring-purple-400/60', 'scale-105');
+            btnCustom.classList.remove('ring-2', 'ring-purple-400', 'ring-offset-1', 'scale-[1.03]');
         }
 
         chips.forEach(function (chip) {
@@ -402,25 +424,23 @@ $shiftMap[(string) $s->id] = [
             });
         });
 
-        // ---------- Toggle SESI 1 / 2 ----------
         const sesiBtns = document.querySelectorAll('.sesi-btn');
         sesiBtns.forEach(function (b) {
             b.addEventListener('click', function () {
                 activeSesi = b.dataset.sesi;
                 sesiBtns.forEach(function (x) {
-                    x.className = 'sesi-btn px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 ' +
-                        (x.dataset.sesi === activeSesi ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
+                    x.className = 'sesi-btn px-3 py-1 rounded-lg text-xs font-bold border border-slate-200 ' +
+                        (x.dataset.sesi === activeSesi ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
                 });
                 if (infoBox) {
                     infoBox.classList.remove('hidden');
-                    infoBox.innerHTML = '✍️ Mode cat: <b>SESI ' + escapeHtml(activeSesi) + '</b> — klik / geser sel untuk mengisi jadwal sesi ini.';
+                    infoBox.innerHTML = 'Mode cat: <b>SESI ' + escapeHtml(activeSesi) + '</b> — klik / geser sel untuk mengisi jadwal sesi ini.';
                 }
             });
         });
 
         if (chips.length > 0) { setActiveShift(chips[0].dataset.shift); } else { setActiveShift(''); }
 
-        // ---------- Helper: kelola hidden input per sel ----------
         function addHidden(parent, name, value) {
             const input = document.createElement('input');
             input.type = 'hidden';
@@ -429,7 +449,6 @@ $shiftMap[(string) $s->id] = [
             parent.appendChild(input);
         }
 
-        // ---------- Baca info satu sesi dari dataset sel ----------
         function readSesi(cell, sesi) {
             const suf = (sesi === 1) ? '' : '2';
             const key = cell.dataset['shift' + suf] ?? '';
@@ -439,14 +458,13 @@ $shiftMap[(string) $s->id] = [
                 const m = cell.dataset['c' + sesi + 'Masuk'];
                 const p = cell.dataset['c' + sesi + 'Pulang'];
                 if (!m) return null;
-                return { text: m.slice(0, 5) + '–' + p.slice(0, 5), cls: 'bg-purple-100 text-purple-700' };
+                return { text: m.slice(0, 5) + '–' + p.slice(0, 5), cls: 'bg-purple-100 text-purple-800' };
             }
             if (key === '') return null;
             const info = SHIFT_MAP[key];
             return info ? { text: info.jam || info.label, cls: info.cls } : null;
         }
 
-        // ---------- Gambar ulang isi sel (2 baris) ----------
         function renderCell(cell) {
             const s1 = readSesi(cell, 1);
             const s2 = readSesi(cell, 2);
@@ -469,7 +487,6 @@ $shiftMap[(string) $s->id] = [
                 cell.appendChild(sp);
             }
 
-            // Warna sel mengikuti sesi 1 (atau sesi 2 bila sesi 1 kosong)
             ALL_CELL_CLASSES.forEach(function (c) { cell.classList.remove(c); });
             const base = s1 || s2;
             if (base) {
@@ -479,7 +496,6 @@ $shiftMap[(string) $s->id] = [
             }
         }
 
-        // ---------- Sinkronkan hidden input (roster & roster2) dari dataset ----------
         function syncInputs(cell) {
             const parent = cell.parentElement;
             const uid = cell.dataset.user;
@@ -487,7 +503,6 @@ $shiftMap[(string) $s->id] = [
 
             parent.querySelectorAll('input[type="hidden"]').forEach(function (i) { i.remove(); });
 
-            // ===== SESI 1 — selalu ditulis untuk sel yang disentuh =====
             if (cell.dataset.custom === '1' && cell.dataset.c1Masuk) {
                 addHidden(parent, 'roster[' + uid + '][' + date + '][shift_id]', '');
                 addHidden(parent, 'roster[' + uid + '][' + date + '][custom_jam_masuk]', cell.dataset.c1Masuk);
@@ -497,7 +512,6 @@ $shiftMap[(string) $s->id] = [
                 addHidden(parent, 'roster[' + uid + '][' + date + ']', cell.dataset.shift || '');
             }
 
-            // ===== SESI 2 — SELALU ditulis untuk sel tersentuh ('' = hapus sesi 2) =====
             if (cell.dataset.custom2 === '1' && cell.dataset.c2Masuk) {
                 addHidden(parent, 'roster2[' + uid + '][' + date + '][shift_id]', '');
                 addHidden(parent, 'roster2[' + uid + '][' + date + '][custom_jam_masuk]', cell.dataset.c2Masuk);
@@ -508,7 +522,6 @@ $shiftMap[(string) $s->id] = [
             }
         }
 
-        // ---------- Cat sel pada SESI yang sedang aktif ----------
         function styleCell(cell, shiftId) {
             const suf = (activeSesi === '1') ? '' : '2';
 
@@ -533,7 +546,6 @@ $shiftMap[(string) $s->id] = [
             renderCell(cell);
         }
 
-        // ---------- Kosongkan SELURUH sel (kedua sesi) ----------
         function resetCell(cell) {
             cell.dataset.shift = ''; cell.dataset.custom = '0';
             cell.dataset.shift2 = ''; cell.dataset.custom2 = '0';
@@ -543,7 +555,6 @@ $shiftMap[(string) $s->id] = [
             renderCell(cell);
         }
 
-        // ---------- Interaksi klik & drag (paint) ----------
         document.addEventListener('mousedown', function (e) {
             const cell = e.target.closest('.roster-cell');
             if (cell) {
@@ -559,7 +570,6 @@ $shiftMap[(string) $s->id] = [
         });
         window.addEventListener('mouseup', function () { painting = false; });
 
-        // ---------- Klik nama pegawai = isi 1 baris ----------
         document.querySelectorAll('.row-head').forEach(function (head) {
             head.addEventListener('click', function () {
                 document.querySelectorAll('.roster-cell[data-user="' + head.dataset.user + '"]')
@@ -567,7 +577,6 @@ $shiftMap[(string) $s->id] = [
             });
         });
 
-        // ---------- Klik nomor tanggal = isi 1 kolom ----------
         document.querySelectorAll('.col-head').forEach(function (head) {
             head.addEventListener('click', function () {
                 document.querySelectorAll('.roster-cell[data-date="' + head.dataset.date + '"]')
@@ -575,7 +584,6 @@ $shiftMap[(string) $s->id] = [
             });
         });
 
-        // ---------- Bersihkan semua ----------
         document.getElementById('btnClear').addEventListener('click', async function () {
             const conf = await Swal.fire({
                 icon: 'warning',
@@ -591,7 +599,6 @@ $shiftMap[(string) $s->id] = [
             document.querySelectorAll('.roster-cell').forEach(function (cell) { resetCell(cell); });
         });
 
-        // ---------- Salin bulan lalu ----------
         document.getElementById('btnCopyPrev').addEventListener('click', async function () {
             const conf = await Swal.fire({
                 icon: 'question',
@@ -629,7 +636,6 @@ $shiftMap[(string) $s->id] = [
             }
         });
 
-        // ---------- ✅ SHIFT CUSTOM: modal ----------
         const customModal = document.getElementById('customShiftModal');
         const btnCancelCustom = document.getElementById('btnCancelCustom');
         const btnSaveCustom = document.getElementById('btnSaveCustom');
@@ -668,13 +674,12 @@ $shiftMap[(string) $s->id] = [
             };
             customActive = true;
 
-            // Highlight tombol custom, matikan highlight chip palet
-            chips.forEach(function (c) { c.classList.remove('ring-4', 'ring-slate-400/60', 'scale-105'); });
-            btnCustom.classList.add('ring-4', 'ring-purple-400/60', 'scale-105');
+            chips.forEach(function (c) { c.classList.remove('ring-2', 'ring-sky-500', 'ring-offset-1', 'scale-[1.03]'); });
+            btnCustom.classList.add('ring-2', 'ring-purple-400', 'ring-offset-1', 'scale-[1.03]');
 
             if (infoBox) {
                 infoBox.classList.remove('hidden');
-                infoBox.innerHTML = '🎨 <b>Shift Custom Aktif:</b> ' + escapeHtml(customData.nama) +
+                infoBox.innerHTML = '<b>Shift Custom Aktif:</b> ' + escapeHtml(customData.nama) +
                     ' &nbsp;•&nbsp; Jam: <b>' + escapeHtml(customData.jam_masuk) + '–' + escapeHtml(customData.jam_pulang) + '</b>' +
                     ' &nbsp;— klik / geser sel untuk mengecat.';
             }
@@ -683,7 +688,6 @@ $shiftMap[(string) $s->id] = [
             customModal.classList.remove('flex');
         });
 
-        // ---------- Submit form (simpan) ----------
         const form = document.getElementById('rosterForm');
         if (form) {
             form.addEventListener('submit', async function (e) {
@@ -722,9 +726,6 @@ $shiftMap[(string) $s->id] = [
             });
         }
 
-        // ==========================================================
-        // ✅ LOGIKA NAVIGASI SIMPLE (Tab Unit, Cari Nama, Per Minggu)
-        // ==========================================================
         const unitTabs = document.querySelectorAll('.unit-tab');
         const unitHeads = document.querySelectorAll('tr.unit-head');
         const staffRows = document.querySelectorAll('tr.staff-row');
@@ -742,8 +743,8 @@ $shiftMap[(string) $s->id] = [
                 b.type = 'button';
                 b.dataset.week = val;
                 b.textContent = label;
-                b.className = 'week-btn px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 ' +
-                    (val === 'all' ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
+                b.className = 'week-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 transition-colors ' +
+                    (val === 'all' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
                 return b;
             };
             weekNav.appendChild(mk('all', 'Semua'));
@@ -782,8 +783,8 @@ $shiftMap[(string) $s->id] = [
             b.addEventListener('click', function () {
                 activeUnit = b.dataset.unit;
                 unitTabs.forEach(function (x) {
-                    x.className = 'unit-tab px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 ' +
-                        (x.dataset.unit === activeUnit ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
+                    x.className = 'unit-tab px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 transition-colors ' +
+                        (x.dataset.unit === activeUnit ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
                 });
                 applyViewFilters();
             });
@@ -794,8 +795,8 @@ $shiftMap[(string) $s->id] = [
             if (!b) return;
             activeWeek = b.dataset.week;
             weekNav.querySelectorAll('.week-btn').forEach(function (x) {
-                x.className = 'week-btn px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 ' +
-                    (x.dataset.week === activeWeek ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
+                x.className = 'week-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 transition-colors ' +
+                    (x.dataset.week === activeWeek ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-100');
             });
             applyViewFilters();
         });
