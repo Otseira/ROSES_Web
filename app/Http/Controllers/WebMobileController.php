@@ -140,18 +140,27 @@ class WebMobileController extends Controller
             ->first();
 
         // Log absensi hari ini
+        $batasPulang = $now->copy()->subHours(ApiAbsensiController::BATAS_ABSEN_PULANG_JAM);
+
         $logHariIni = LogAbsensi::with('roster.shift')
             ->where('user_id', $user->id)
             ->whereDate('waktu_masuk', $today)
             ->latest('waktu_masuk')
             ->first();
 
-        // Jika tidak ada absensi hari ini, cek apakah ada sesi malam kemarin yang belum pulang
+        // Jika absensi masuk hari ini belum pulang tetapi sudah melewati batas 20 jam,
+        // anggap sesi pulang otomatis kadaluarsa sehingga user bisa absen masuk lagi
+        if ($logHariIni && is_null($logHariIni->waktu_pulang) && $logHariIni->waktu_masuk && $logHariIni->waktu_masuk->lte($batasPulang)) {
+            $logHariIni = null;
+        }
+
+        // Jika tidak ada absensi hari ini, cek apakah ada sesi sebelumnya (< 20 jam) yang belum pulang
         if (!$logHariIni) {
             $logHariIni = LogAbsensi::with('roster.shift')
                 ->where('user_id', $user->id)
                 ->whereNull('waktu_pulang')
-                ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
+                ->where('waktu_masuk', '>', $batasPulang)
+                ->latest('waktu_masuk')
                 ->first();
         }
 
@@ -239,6 +248,7 @@ class WebMobileController extends Controller
                 'durasi_otomatis_menit'  => $durasiOtomatisMenit,
                 'durasi_otomatis_teks'   => trim($durasiOtomatisTeks),
                 'is_pulang_done'         => $logHariIni && $logHariIni->waktu_pulang !== null,
+                'can_pulang'             => $logHariIni && $logHariIni->waktu_masuk !== null && $logHariIni->waktu_pulang === null,
                 'waktu_pulang'           => $logHariIni?->waktu_pulang ? Carbon::parse($logHariIni->waktu_pulang)->format('H:i') : null,
                 'status_kehadiran'       => $logHariIni?->status_kehadiran,
                 'menit_terlambat'        => $logHariIni?->menit_terlambat ?? 0,

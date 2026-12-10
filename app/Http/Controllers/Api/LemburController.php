@@ -59,7 +59,7 @@ class LemburController extends Controller
                 ->where(function ($q) use ($today, $now) {
                     $q->where(function ($sub) use ($now) {
                         $sub->whereNull('waktu_pulang')
-                            ->where('waktu_masuk', '>=', $now->copy()->subHours(24));
+                            ->where('waktu_masuk', '>', $now->copy()->subHours(AbsensiController::BATAS_ABSEN_PULANG_JAM));
                     })
                     ->orWhereDate('tanggal_dinas', $today)
                     ->orWhereDate('waktu_masuk', $today);
@@ -400,7 +400,7 @@ class LemburController extends Controller
             ->where(function ($q) use ($today, $now) {
                 $q->where(function ($sub) use ($now) {
                     $sub->whereNull('waktu_pulang')
-                        ->where('waktu_masuk', '>=', $now->copy()->subHours(24));
+                        ->where('waktu_masuk', '>', $now->copy()->subHours(AbsensiController::BATAS_ABSEN_PULANG_JAM));
                 })
                 ->orWhereDate('tanggal_dinas', $today)
                 ->orWhereDate('waktu_masuk', $today);

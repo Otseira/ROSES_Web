@@ -788,4 +788,90 @@ class MobileWebAttendanceTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_session_expires_after_20_hours_without_clock_out_and_allows_new_clock_in(): void
+    {
+        // 1. Kasus masih di bawah 20 jam (19 jam 30 menit lalu masuk, belum pulang)
+        Carbon::setTestNow(Carbon::parse('2026-12-10 16:00:00'));
+
+        $logMasihAktif = LogAbsensi::create([
+            'user_id'          => $this->user->id,
+            'tanggal_dinas'    => '2026-12-09',
+            'waktu_masuk'      => Carbon::parse('2026-12-09 20:30:00'),
+            'jenis_absen'      => 'luar_jadwal',
+            'menit_terlambat'  => 0,
+            'status_kehadiran' => 'Tanpa Jadwal',
+        ]);
+
+        $resActive = $this->actingAs($this->user)
+            ->getJson('/app/api/today-status')
+            ->assertOk();
+        $this->assertTrue($resActive->json('data.is_masuk_done'));
+        $this->assertFalse($resActive->json('data.is_pulang_done'));
+        $this->assertTrue($resActive->json('data.can_pulang'));
+        $this->assertEquals('20:30', $resActive->json('data.waktu_masuk'));
+
+        // 2. Maju ke 20 jam 5 menit setelah masuk -> absen pulang otomatis hilang, absen masuk terbuka lagi
+        Carbon::setTestNow(Carbon::parse('2026-12-10 16:35:00'));
+
+        $resExpired = $this->actingAs($this->user)
+            ->getJson('/app/api/today-status')
+            ->assertOk();
+        $this->assertFalse($resExpired->json('data.is_masuk_done'));
+        $this->assertFalse($resExpired->json('data.is_pulang_done'));
+        $this->assertFalse($resExpired->json('data.can_pulang'));
+        $this->assertNull($resExpired->json('data.waktu_masuk'));
+
+        // Absen pulang pada sesi lewat 20 jam harus ditolak
+        $this->actingAs($this->user)
+            ->post('/app/api/absensi/pulang', [
+                'latitude'  => -0.947110,
+                'longitude' => 100.417180,
+                'accuracy'  => 15,
+                'foto'      => UploadedFile::fake()->image('pulang.jpg'),
+            ])
+            ->assertStatus(422);
+
+        // Absen masuk baru harus berhasil dilakukan lagi
+        $this->actingAs($this->user)
+            ->post('/app/api/absensi/masuk', [
+                'latitude'  => -0.947110,
+                'longitude' => 100.417180,
+                'accuracy'  => 15,
+                'foto'      => UploadedFile::fake()->image('masuk_baru.jpg'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        // 3. Uji juga bila absen masuk dilakukan di hari kalender yang sama pukul 00:05 dan sekarang 20:10 (20j 5m)
+        LogAbsensi::where('user_id', $this->user->id)->delete();
+        Carbon::setTestNow(Carbon::parse('2026-12-11 20:10:00'));
+        LogAbsensi::create([
+            'user_id'          => $this->user->id,
+            'tanggal_dinas'    => '2026-12-11',
+            'waktu_masuk'      => Carbon::parse('2026-12-11 00:05:00'),
+            'jenis_absen'      => 'luar_jadwal',
+            'menit_terlambat'  => 0,
+            'status_kehadiran' => 'Tanpa Jadwal',
+        ]);
+
+        $resSameDayExpired = $this->actingAs($this->user)
+            ->getJson('/app/api/today-status')
+            ->assertOk();
+        $this->assertFalse($resSameDayExpired->json('data.is_masuk_done'));
+        $this->assertFalse($resSameDayExpired->json('data.is_pulang_done'));
+        $this->assertFalse($resSameDayExpired->json('data.can_pulang'));
+
+        $this->actingAs($this->user)
+            ->post('/app/api/absensi/masuk', [
+                'latitude'  => -0.947110,
+                'longitude' => 100.417180,
+                'accuracy'  => 15,
+                'foto'      => UploadedFile::fake()->image('masuk_hari_sama.jpg'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        Carbon::setTestNow();
+    }
 }

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Storage;
 class AbsensiController extends Controller
 {
     public const MASUK_CEPAT_MAKS_MENIT = 120;
+    public const BATAS_ABSEN_PULANG_JAM = 20;
 
     /**
      * ✅ ABSEN MASUK — wajib dalam radius (dinamis dari Pengaturan Sistem).
@@ -36,11 +37,12 @@ class AbsensiController extends Controller
             User::whereKey($user->id)->lockForUpdate()->first();
 
             // ===== 1) GUARD SADAR-SESI =====
-            // Cek apakah ada log aktif (belum pulang) dari sesi yang JENDELANYA MASIH TERBUKA
+            // Cek apakah ada log aktif (belum pulang) dalam batas 20 jam dari absen masuk
             $logAktif = LogAbsensi::with('roster.shift')
                 ->where('user_id', $user->id)
                 ->whereNull('waktu_pulang')
-                ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
+                ->where('waktu_masuk', '>', $now->copy()->subHours(self::BATAS_ABSEN_PULANG_JAM))
+                ->latest('waktu_masuk')
                 ->first();
 
             if ($logAktif) {
@@ -289,13 +291,14 @@ class AbsensiController extends Controller
 
             $logAktif = LogAbsensi::where('user_id', $user->id)
                 ->whereNull('waktu_pulang')
-                ->where('waktu_masuk', '>=', $now->copy()->subHours(24))
+                ->where('waktu_masuk', '>', $now->copy()->subHours(self::BATAS_ABSEN_PULANG_JAM))
+                ->latest('waktu_masuk')
                 ->first();
 
             if (!$logAktif) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Anda belum melakukan absen masuk.',
+                    'message' => 'Anda belum melakukan absen masuk atau sesi sudah melewati batas ' . self::BATAS_ABSEN_PULANG_JAM . ' jam.',
                 ], 422);
             }
 
