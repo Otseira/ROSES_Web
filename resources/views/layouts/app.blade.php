@@ -73,12 +73,12 @@
             }
             to {
                 opacity: 1;
-                transform: translateY(0);
+                transform: none;
             }
         }
 
         .fade-up {
-            animation: fadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            animation: fadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
         }
     </style>
     @stack('styles')
